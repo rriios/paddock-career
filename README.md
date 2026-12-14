@@ -26,6 +26,13 @@ desktop para Windows (Tauri) com o **Race Control** embutido.
 - **Briefing da etapa:** previsão do tempo (com o jogo na pista), meta da
   equipe, seu histórico e melhor volta na pista, última estratégia usada ali,
   quem está logo à frente e atrás no campeonato, desafios e palpite.
+- **Notícias e rumores:** a cada etapa saem manchetes com o que a telemetria
+  capturou (vencedor, líder, duelo de companheiros, piloto sob pressão,
+  matemática do título, retrospectiva) e rumores de mercado de três veículos
+  fictícios com confiabilidade diferente. O Paddock não troca ninguém de
+  equipe: quando o grid do jogo muda, vira notícia "OFICIAL" e os rumores são
+  marcados como confirmados ou não. Reuniões secretas e propostas do jogo
+  (que não saem pelo UDP) podem ser registradas no botão "Aconteceu no jogo".
 - **Saves exportáveis** em `.json` (levam junto a telemetria das sessões).
 - **Configura a telemetria do jogo** sozinho (arquivo de config do F1 25,
   com backup).
@@ -46,6 +53,7 @@ desktop para Windows (Tauri) com o **Race Control** embutido.
 ```
 backend/   Python: Race Control (captura UDP, banco, API) + modo carreira
   racecontrol/career.py       regras da carreira (ligação, desafios, palpites...)
+  racecontrol/news.py         notícias, rumores e confirmação pelo grid real
   racecontrol/career_api.py   endpoints /api/careers, /api/career/*, /api/system/*
   racecontrol/system.py       leitura/ajuste da telemetria do F1 25
   paddock_backend.py          processo único: captura + API + sync da carreira
