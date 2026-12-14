@@ -1,0 +1,247 @@
+"""Endpoints do modo carreira e do sistema (montados no app do Race Control)."""
+
+from __future__ import annotations
+
+import json
+import threading
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
+
+from . import career, career_data, system
+
+router = APIRouter(prefix="/api")
+
+_conn = None
+_lock = threading.Lock()   # sqlite compartilhado entre o loop de sync e a API
+
+
+def bind(conn):
+    global _conn
+    _conn = conn
+    career.init(conn)
+
+
+def _c():
+    if _conn is None:
+        raise RuntimeError("career_api.bind() não foi chamado")
+    return _conn
+
+
+def _erro(fn, *a, **kw):
+    try:
+        with _lock:
+            return fn(*a, **kw)
+    except KeyError as e:
+        raise HTTPException(404, str(e).strip("'"))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+def sync_once() -> list[dict]:
+    with _lock:
+        return career.sync(_c())
+
+
+# ------------------------------------------------------------ dados fixos
+
+@router.get("/career/seasons")
+def seasons():
+    return career_data.public_seasons()
+
+
+# ------------------------------------------------------------ carreiras
+
+class CareerIn(BaseModel):
+    driver_name: str
+    driver_number: int
+    team_id: int
+    season_year: int
+
+
+@router.get("/careers")
+def list_careers():
+    return _erro(career.list_all, _c())
+
+
+@router.post("/careers")
+def create_career(body: CareerIn):
+    cid = _erro(career.create, _c(), body.driver_name, body.driver_number,
+                body.team_id, body.season_year)
+    return _erro(career.get, _c(), cid)
+
+
+@router.get("/careers/active")
+def active_career():
+    cid = career.active_id(_c())
+    return _erro(career.get, _c(), cid) if cid else None
+
+
+@router.get("/careers/{cid}")
+def get_career(cid: int):
+    c = _erro(career.get, _c(), cid)
+    if not c:
+        raise HTTPException(404, "carreira não existe")
+    return c
+
+
+@router.post("/careers/{cid}/activate")
+def activate_career(cid: int):
+    _erro(career.activate, _c(), cid)
+    return {"ok": True}
+
+
+@router.delete("/careers/{cid}")
+def delete_career(cid: int):
+    _erro(career.delete, _c(), cid)
+    return {"ok": True}
+
+
+@router.get("/careers/{cid}/calendar")
+def calendar(cid: int):
+    return _erro(career.calendar, _c(), cid)
+
+
+@router.get("/careers/{cid}/standings")
+def standings(cid: int):
+    return _erro(career.standings, _c(), cid)
+
+
+@router.get("/careers/{cid}/records")
+def records(cid: int):
+    return _erro(career.records, _c(), cid)
+
+
+@router.get("/careers/{cid}/achievements")
+def achievements(cid: int):
+    return _erro(career.achievements, _c(), cid)
+
+
+@router.get("/careers/{cid}/rounds/{rnd}/challenges")
+def challenges(cid: int, rnd: int):
+    return _erro(career.challenges, _c(), cid, rnd)
+
+
+@router.get("/careers/{cid}/challenges")
+def all_challenges(cid: int):
+    return _erro(lambda: [dict(r) for r in _c().execute(
+        "SELECT * FROM career_challenges WHERE career_id = ? ORDER BY round, id",
+        (cid,))])
+
+
+class PredictionIn(BaseModel):
+    pole: str | None = None
+    p1: str | None = None
+    p2: str | None = None
+    p3: str | None = None
+    fastest_lap: str | None = None
+
+
+@router.get("/careers/{cid}/predictions")
+def predictions(cid: int):
+    def go():
+        out = []
+        for r in _c().execute("SELECT round FROM career_predictions WHERE career_id = ? "
+                              "ORDER BY round", (cid,)):
+            out.append(career.prediction(_c(), cid, r["round"]))
+        return out
+    return _erro(go)
+
+
+@router.get("/careers/{cid}/rounds/{rnd}/prediction")
+def get_prediction(cid: int, rnd: int):
+    return {"palpite": _erro(career.prediction, _c(), cid, rnd),
+            "opcoes": _erro(career.grid_names, _c(), cid)}
+
+
+@router.put("/careers/{cid}/rounds/{rnd}/prediction")
+def put_prediction(cid: int, rnd: int, body: PredictionIn):
+    _erro(career.save_prediction, _c(), cid, rnd, body.model_dump())
+    return _erro(career.prediction, _c(), cid, rnd)
+
+
+class ManualIn(BaseModel):
+    position: int
+    grid: int | None = None
+    fastest_lap: bool = False
+    dnf: bool = False
+    num_penalties: int = 0
+    teammate_pos: int | None = None
+
+
+@router.post("/careers/{cid}/rounds/{rnd}/manual")
+def manual(cid: int, rnd: int, body: ManualIn):
+    return {"eventos": _erro(career.manual_result, _c(), cid, rnd, body.model_dump())}
+
+
+@router.post("/careers/{cid}/rounds/{rnd}/skip")
+def skip(cid: int, rnd: int):
+    _erro(career.skip_round, _c(), cid, rnd)
+    return {"ok": True}
+
+
+@router.post("/careers/{cid}/next-season")
+def next_season(cid: int):
+    novo = _erro(career.next_season, _c(), cid)
+    return _erro(career.get, _c(), novo)
+
+
+@router.get("/careers/{cid}/export")
+def export(cid: int):
+    return _erro(career.export, _c(), cid)
+
+
+@router.post("/careers/import")
+def import_(body: dict):
+    cid = _erro(career.import_, _c(), body)
+    return _erro(career.get, _c(), cid)
+
+
+@router.post("/career/sync")
+def sync():
+    return {"eventos": _erro(career.sync, _c())}
+
+
+# ------------------------------------------------------------ overlay
+
+@router.get("/career/overlay")
+def overlay():
+    row = _c().execute("SELECT payload, updated_at FROM live WHERE id = 1").fetchone()
+    live = {"ativo": False}
+    if row:
+        live = json.loads(row["payload"])
+        live["ativo"] = True
+    return _erro(career.overlay, _c(), live)
+
+
+# ------------------------------------------------------------ sistema
+
+@router.get("/system/settings")
+def get_settings():
+    return _erro(career.get_settings, _c())
+
+
+@router.put("/system/settings")
+def put_settings(body: dict):
+    _erro(career.set_settings, _c(), body)
+    return _erro(career.get_settings, _c())
+
+
+@router.get("/system/telemetry")
+def telemetry_status():
+    porta = int(career.get_settings(_c())["udp_porta"])
+    return system.telemetry_status(porta)
+
+
+@router.post("/system/telemetry/configure")
+def telemetry_configure():
+    porta = int(career.get_settings(_c())["udp_porta"])
+    try:
+        return system.configure_telemetry(porta)
+    except system.TelemetryConfigError as e:
+        raise HTTPException(409, str(e))
+
+
+@router.get("/health")
+def health():
+    return {"ok": True, "app": "paddock-backend"}

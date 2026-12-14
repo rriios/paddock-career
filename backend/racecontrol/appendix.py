@@ -1,0 +1,138 @@
+"""Tabelas de referencia da spec UDP do F1 25.
+
+Traduz os IDs numericos que vem nos pacotes para nomes legiveis.
+"""
+
+TEAMS = {
+    0: "Mercedes", 1: "Ferrari", 2: "Red Bull Racing", 3: "Williams",
+    4: "Aston Martin", 5: "Alpine", 6: "RB", 7: "Haas", 8: "McLaren",
+    9: "Sauber", 41: "F1 Generic", 104: "Equipe Custom", 129: "Konnersport",
+    142: "APXGP '24", 154: "APXGP '25", 155: "Konnersport '24",
+    185: "Mercedes '24", 186: "Ferrari '24", 187: "Red Bull Racing '24",
+    188: "Williams '24", 189: "Aston Martin '24", 190: "Alpine '24",
+    191: "RB '24", 192: "Haas '24", 193: "McLaren '24", 194: "Sauber '24",
+    # F1 25: 2026 Season Pack - grid de 11 equipes.
+    220: "Mercedes", 221: "Ferrari", 222: "Red Bull Racing", 223: "Williams",
+    224: "Aston Martin", 225: "Alpine", 226: "RB", 227: "Haas",
+    228: "McLaren", 229: "Audi", 230: "Cadillac",
+}
+
+DRIVERS = {
+    0: "Carlos Sainz", 2: "Daniel Ricciardo", 3: "Fernando Alonso",
+    4: "Felipe Massa", 7: "Lewis Hamilton", 9: "Max Verstappen",
+    10: "Nico Hulkenberg", 11: "Kevin Magnussen", 14: "Sergio Perez",
+    15: "Valtteri Bottas", 17: "Esteban Ocon", 19: "Lance Stroll",
+    50: "George Russell", 54: "Lando Norris", 58: "Charles Leclerc",
+    59: "Pierre Gasly", 62: "Alexander Albon", 77: "Ayrton Senna",
+    80: "Guanyu Zhou", 90: "Michael Schumacher", 94: "Yuki Tsunoda",
+    109: "Jenson Button", 110: "David Coulthard", 112: "Oscar Piastri",
+    113: "Liam Lawson", 123: "Enzo Fittipaldi", 125: "Mark Webber",
+    126: "Jacques Villeneuve", 132: "Logan Sargeant", 136: "Jack Doohan",
+    138: "Dennis Hauger", 147: "Oliver Bearman", 149: "Isack Hadjar",
+    160: "Paul Aron", 161: "Gabriel Bortoleto", 162: "Franco Colapinto",
+    165: "Andrea Kimi Antonelli", 170: "Sonny Hayes",
+}
+
+TRACKS = {
+    0: "Melbourne", 2: "Xangai", 3: "Sakhir", 4: "Catalunya", 5: "Monaco",
+    6: "Montreal", 7: "Silverstone", 9: "Hungaroring", 10: "Spa",
+    11: "Monza", 12: "Singapura", 13: "Suzuka", 14: "Abu Dhabi",
+    15: "Austin", 16: "Interlagos", 17: "Red Bull Ring", 19: "Cidade do Mexico",
+    20: "Baku", 26: "Zandvoort", 27: "Imola", 29: "Jeddah", 30: "Miami",
+    31: "Las Vegas", 32: "Losail", 39: "Silverstone (invertido)",
+    40: "Red Bull Ring (invertido)", 41: "Zandvoort (invertido)",
+    99: "Circuito de Teste",   # so o simulador usa; trackId e int8, entao cabe
+}
+
+SESSION_TYPES = {
+    0: "Desconhecida", 1: "Treino Livre 1", 2: "Treino Livre 2",
+    3: "Treino Livre 3", 4: "Treino Curto", 5: "Q1", 6: "Q2", 7: "Q3",
+    8: "Classificacao Curta", 9: "Classificacao Unica",
+    10: "Sprint Shootout 1", 11: "Sprint Shootout 2", 12: "Sprint Shootout 3",
+    13: "Sprint Shootout Curto", 14: "Sprint Shootout Unico",
+    15: "Corrida", 16: "Sprint", 17: "Corrida 3", 18: "Time Trial",
+}
+
+# categoria de cada tipo de sessao, usada pelo resto do sistema em vez de
+# comparar session_type solto. "corrida" e "sprint" pontuam no campeonato;
+# "quali" tem grid mas nao pontos; "treino" nao tem resultado.
+SESSION_CATEGORY = {
+    0: "outro",
+    1: "treino", 2: "treino", 3: "treino", 4: "treino",
+    5: "quali", 6: "quali", 7: "quali", 8: "quali", 9: "quali",
+    10: "quali", 11: "quali", 12: "quali", 13: "quali", 14: "quali",
+    15: "corrida", 16: "sprint", 17: "corrida",
+    18: "outro",
+}
+
+
+def categoria(session_type: int) -> str:
+    return SESSION_CATEGORY.get(session_type, "outro")
+
+
+# pontuacao da sprint no F1 atual: so o top 8 pontua
+PONTOS_SPRINT = {1: 8, 2: 7, 3: 6, 4: 5, 5: 4, 6: 3, 7: 2, 8: 1}
+PONTOS_CORRIDA = {1: 25, 2: 18, 3: 15, 4: 12, 5: 10, 6: 8, 7: 6, 8: 4, 9: 2, 10: 1}
+
+PENALTY_TYPES = {
+    0: "drive-through", 1: "stop and go", 2: "punicao de grid",
+    3: "lembrete de punicao", 4: "punicao de tempo", 5: "advertencia",
+    6: "desclassificacao", 7: "removido da volta de formacao",
+    8: "parado por tempo demais", 9: "regulamento de pneus",
+    10: "volta anulada", 11: "volta atual e proxima anuladas",
+    12: "volta anulada sem motivo", 13: "volta atual e proxima anuladas sem motivo",
+    14: "volta atual e anterior anuladas",
+    15: "volta atual e anterior anuladas sem motivo",
+    16: "abandono", 17: "cronometro de bandeira preta",
+}
+
+INFRINGEMENTS = {
+    0: "bloqueio andando devagar", 1: "bloqueio na contramao",
+    2: "re na linha de largada", 3: "colisao forte", 4: "colisao leve",
+    5: "colisao sem devolver posicao", 6: "colisao sem devolver posicoes",
+    7: "cortou a pista e ganhou tempo", 8: "cortou a pista e ultrapassou",
+    9: "cortou a pista e ultrapassou varios", 10: "cruzou a saida dos boxes",
+    11: "ignorou bandeira azul", 12: "ignorou bandeira amarela",
+    13: "ignorou drive-through", 14: "drive-throughs demais",
+    15: "lembrete: cumprir drive-through", 16: "lembrete: cumprir nesta volta",
+    17: "excesso de velocidade nos boxes", 18: "parado por tempo demais",
+    19: "ignorou regulamento de pneus", 20: "punicoes demais",
+    21: "advertencias demais", 22: "perto da desclassificacao",
+    25: "volta anulada por cortar a pista", 26: "volta anulada por sair da pista",
+    27: "saiu da pista e ganhou tempo (leve)",
+    28: "saiu da pista e ganhou tempo (relevante)",
+    29: "saiu da pista e ganhou tempo (extremo)",
+    30: "volta anulada por andar no muro", 31: "volta anulada por flashback",
+    32: "volta anulada por reset de pista", 33: "bloqueou o pit lane",
+    34: "queimou a largada", 35: "colisao sob safety car",
+    36: "ultrapassagem ilegal sob safety car",
+    37: "ritmo acima do permitido sob safety car",
+    38: "ritmo acima do permitido sob VSC",
+    39: "abaixo da velocidade na volta de formacao",
+    40: "parou na volta de formacao", 41: "abandono por falha mecanica",
+    42: "abandono por danos terminais", 43: "ficou longe demais do safety car",
+    44: "cronometro de bandeira preta", 45: "stop and go nao cumprido",
+    46: "drive-through nao cumprido", 47: "troca de componente do motor",
+    48: "troca de cambio", 49: "alteracao em parc ferme",
+    50: "punicao de grid da liga", 51: "punicao por retry",
+    52: "ganho ilegal de tempo", 53: "pit stop obrigatorio",
+}
+
+RETIREMENT_REASONS = {
+    0: "invalido", 1: "abandonou", 2: "terminou", 3: "danos terminais",
+    4: "inativo", 5: "voltas insuficientes", 6: "bandeira preta",
+    7: "bandeira vermelha", 8: "falha mecanica", 9: "sessao pulada",
+    10: "sessao simulada",
+}
+
+RESULT_STATUS = {
+    0: "invalido", 1: "inativo", 2: "ativo", 3: "terminou",
+    4: "nao terminou", 5: "desclassificado", 6: "nao classificado",
+    7: "abandonou",
+}
+
+SAFETY_CAR_TYPES = {0: "sem safety car", 1: "safety car", 2: "VSC", 3: "volta de formacao"}
+SAFETY_CAR_EVENTS = {0: "acionado", 1: "recolhendo", 2: "recolhido", 3: "corrida retomada"}
+DRS_DISABLED_REASONS = {0: "pista molhada", 1: "safety car na pista", 2: "bandeira vermelha", 3: "volta minima nao atingida"}
+
+TYRE_VISUAL = {16: "macio", 17: "medio", 18: "duro", 7: "intermediario", 8: "chuva"}

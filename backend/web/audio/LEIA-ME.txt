@@ -1,0 +1,76 @@
+CLIPES DE VOZ DO ENGENHEIRO (estilo CrewChief)
+================================================
+
+Coloque aqui arquivos .mp3 com os nomes exatos da lista abaixo. Quando um
+clipe existe, o engenheiro toca ele no lugar da voz sintetizada do Windows.
+O que voce nao gravar continua funcionando por sintese — grave no seu ritmo.
+
+Dica: grave com a mesma voz, mesmo volume e sem silencio no comeco/fim de
+cada arquivo, pra soar natural igual ao CrewChief.
+
+CHAVES FIXAS (frases inteiras, grave uma vez cada):
+
+  radio_ativo.mp3       "Radio da equipe ativo. Boa corrida."
+  safety_car.mp3        "Atencao, safety car na pista. Mantenha o ritmo."
+  safety_car_fim.mp3    "Safety car recolhido. Corrida liberada, prepare-se."
+  box_entrada.mp3       "Entrando nos boxes. Marca de freio no cone."
+  box_saida.mp3         "Saindo dos boxes, pe embaixo. Cuidado no pit lane."
+  punicao.mp3           "Punicao aplicada a nos. Vamos recuperar na pista."
+
+COMO GRAVAR:
+
+1. Grave cada frase em um app simples (Gravador de Voz do Windows serve).
+2. Exporte como MP3 com o nome exato da lista (ex: safety_car.mp3).
+3. Jogue o arquivo nesta pasta.
+4. Recarregue a pagina do Race Control. Pronto — o engenheiro ja usa.
+
+As frases que mencionam nomes de piloto, posicoes ou numeros (ex: "subimos
+para P3", "Alonso esta fora") continuam por sintese, porque nao da pra gravar
+todas as combinacoes. Se um dia quiser, da pra gravar os numeros soltos
+(um, dois, tres...) e as posicoes, mas isso e trabalho de sobra — o essencial
+sao as frases fixas acima.
+
+
+============================================================
+IMPORTAR AUTOMATICAMENTE DO CREWCHIEF
+============================================================
+
+Se voce ja tem o CrewChief V4 instalado, nao precisa gravar nada: rode o
+"importar-crewchief.bat" na pasta do Race Control. Ele copia as vozes do
+CrewChief (frases e numeros) pra ca automaticamente, e o engenheiro passa a
+falar com aquela voz humana. As frases ganham as variacoes do CrewChief, que
+sao sorteadas a cada vez — igual no proprio CrewChief.
+
+Os arquivos importados ficam como <chave>_1.wav, _2.wav (variacoes) e numa
+subpasta num/ pros numeros. Um crewchief_index.json e gerado pra o site saber
+o que existe. Voce pode misturar: o que o CrewChief nao tiver, voce grava em
+mp3 com os nomes da lista acima.
+
+LICENCA: as vozes do CrewChief sao pra uso dentro do CrewChief. Rode o
+importador na sua maquina, pro seu uso. Se for compartilhar o Race Control com
+a liga, nao mande os audios junto — cada um roda o importador e copia os seus.
+
+
+============================================================
+LISTA COMPLETA DE CHAVES (apos ampliacao)
+============================================================
+O engenheiro agora usa muito mais eventos, todos preenchidos automaticamente
+pelo importar-crewchief.bat. Pra gravar sua propria versao de alguma, use o
+nome <chave>.mp3 nesta pasta.
+
+Bandeiras: bandeira_verde, bandeira_amarela, bandeira_azul, bandeira_preta,
+  bandeira_branca
+Largada/fim: largada_boa, largada_ruim, ultima_volta, duas_voltas, podio,
+  vitoria, fim_corrida
+Posicao: sendo_ultrapassado, ultrapassando
+Oponentes: rival_pit, rival_abandonou, novo_lider, volta_rapida_rival
+Meu ritmo: melhor_volta, volta_rapida, ritmo_bom, ritmo_ruim
+Gap (com numero encaixado): gap_frente_intro, gap_tras_intro,
+  gap_frente_caindo, gap_tras_subindo, sendo_alcancado
+Danos: dano_asa, dano_grave, furou_pneu
+Outros: empurra, box_entrada, box_saida, punicao, safety_car, safety_car_fim
+
+ENCAIXE DE NUMEROS: o importador copia numbers/ e position/ do CrewChief pra
+subpasta num/. Com isso o engenheiro monta gaps ("dois virgula tres segundos")
+e posicoes na voz do CrewChief, emendando os clipes na hora — igual o proprio
+CrewChief faz.

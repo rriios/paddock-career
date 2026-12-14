@@ -1,0 +1,313 @@
+//! Lado nativo do Paddock.
+//!
+//! - Sobe o backend Python (captura UDP + API) como sidecar e derruba ao sair.
+//! - Janela de overlay transparente, sempre no topo, que nao recebe clique.
+//! - Detecta o F1 25 aberto e mostra/esconde o overlay sozinho.
+//! - Atalho global Ctrl+Shift+O pra alternar o overlay dentro do jogo.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use std::time::Duration;
+
+use tauri::{
+    AppHandle, Emitter, Manager, PhysicalPosition, RunEvent, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder,
+};
+use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+use tauri_plugin_shell::process::{CommandChild, CommandEvent};
+use tauri_plugin_shell::ShellExt;
+
+const API_PORT: u16 = 47820;
+const GAME_EXES: [&str; 2] = ["f1_25.exe", "f1_25_dx12.exe"];
+
+struct AppState {
+    backend: Mutex<Option<CommandChild>>,
+    overlay_enabled: AtomicBool,
+    game_running: AtomicBool,
+}
+
+fn overlay_window(app: &AppHandle) -> Option<WebviewWindow> {
+    app.get_webview_window("overlay")
+}
+
+fn create_overlay(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+    let win = WebviewWindowBuilder::new(app, "overlay", WebviewUrl::App("index.html".into()))
+        .title("Paddock Overlay")
+        .inner_size(340.0, 460.0)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .focused(false)
+        .visible(false)
+        .build()?;
+    let _ = win.set_ignore_cursor_events(true);
+    // canto superior direito do monitor principal
+    if let Ok(Some(mon)) = win.primary_monitor() {
+        let size = mon.size();
+        let escala = mon.scale_factor();
+        let largura = (340.0 * escala) as i32;
+        let x = mon.position().x + size.width as i32 - largura - (24.0 * escala) as i32;
+        let y = mon.position().y + (120.0 * escala) as i32;
+        let _ = win.set_position(PhysicalPosition::new(x, y));
+    }
+    Ok(win)
+}
+
+fn set_overlay_visible(app: &AppHandle, visible: bool) {
+    if let Some(w) = overlay_window(app) {
+        if visible {
+            let _ = w.show();
+            let _ = w.set_always_on_top(true);
+            let _ = w.set_ignore_cursor_events(true);
+        } else {
+            let _ = w.hide();
+        }
+    }
+}
+
+// ---------------------------------------------------------------- backend
+
+fn data_dir(app: &AppHandle) -> std::path::PathBuf {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .unwrap_or_else(|_| std::env::temp_dir().join("Paddock"));
+    let _ = std::fs::create_dir_all(&dir);
+    dir
+}
+
+fn start_backend(app: &AppHandle) -> Result<(), String> {
+    let dir = data_dir(app);
+    let cmd = app
+        .shell()
+        .sidecar("paddock-backend")
+        .map_err(|e| e.to_string())?
+        .args([
+            "--port".to_string(),
+            API_PORT.to_string(),
+            "--data-dir".to_string(),
+            dir.to_string_lossy().to_string(),
+            "--parent-pid".to_string(),
+            std::process::id().to_string(),
+        ]);
+    let (mut rx, child) = cmd.spawn().map_err(|e| e.to_string())?;
+    let state = app.state::<AppState>();
+    *state.backend.lock().unwrap() = Some(child);
+
+    // o log de verdade fica em backend.log; aqui so drena a saida
+    tauri::async_runtime::spawn(async move {
+        while let Some(ev) = rx.recv().await {
+            if let CommandEvent::Terminated(p) = ev {
+                eprintln!("backend terminou: {:?}", p.code);
+            }
+        }
+    });
+    Ok(())
+}
+
+fn stop_backend(app: &AppHandle) {
+    if let Some(state) = app.try_state::<AppState>() {
+        if let Some(child) = state.backend.lock().unwrap().take() {
+            let _ = child.kill();
+        }
+    }
+}
+
+// ---------------------------------------------------------------- jogo
+
+fn watch_game(app: AppHandle) {
+    std::thread::spawn(move || {
+        use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, RefreshKind, System};
+        let mut sys = match System::new_with_specifics(
+            RefreshKind::nothing().with_processes(ProcessRefreshKind::nothing()),
+        ) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("deteccao do jogo indisponivel: {e:?}");
+                return;
+            }
+        };
+        let mut anterior: Option<bool> = None;
+        loop {
+            sys.refresh_processes_specifics(
+                ProcessesToUpdate::All,
+                true,
+                ProcessRefreshKind::nothing(),
+            );
+            let rodando = sys.processes().values().any(|p| {
+                let nome = p.name().to_string_lossy().to_lowercase();
+                GAME_EXES.contains(&nome.as_str())
+            });
+            let state = app.state::<AppState>();
+            state.game_running.store(rodando, Ordering::Relaxed);
+            if anterior != Some(rodando) {
+                let _ = app.emit("game-status", rodando);
+                if state.overlay_enabled.load(Ordering::Relaxed) {
+                    set_overlay_visible(&app, rodando);
+                }
+                anterior = Some(rodando);
+            }
+            std::thread::sleep(Duration::from_secs(3));
+        }
+    });
+}
+
+// ---------------------------------------------------------------- comandos
+
+#[tauri::command]
+fn set_overlay_enabled(app: AppHandle, state: tauri::State<AppState>, enabled: bool) {
+    state.overlay_enabled.store(enabled, Ordering::Relaxed);
+    let rodando = state.game_running.load(Ordering::Relaxed);
+    set_overlay_visible(&app, enabled && rodando);
+}
+
+#[tauri::command]
+fn toggle_overlay(app: AppHandle) -> bool {
+    match overlay_window(&app) {
+        Some(w) => {
+            let visivel = w.is_visible().unwrap_or(false);
+            set_overlay_visible(&app, !visivel);
+            !visivel
+        }
+        None => false,
+    }
+}
+
+#[tauri::command]
+fn game_running(state: tauri::State<AppState>) -> bool {
+    state.game_running.load(Ordering::Relaxed)
+}
+
+#[tauri::command]
+fn data_dir_cmd(app: AppHandle) -> String {
+    data_dir(&app).to_string_lossy().to_string()
+}
+
+#[tauri::command]
+async fn save_text_file(
+    app: AppHandle,
+    default_name: String,
+    contents: String,
+) -> Result<Option<String>, String> {
+    let caminho = app
+        .dialog()
+        .file()
+        .set_file_name(&default_name)
+        .add_filter("Save do Paddock", &["json"])
+        .blocking_save_file();
+    match caminho {
+        Some(p) => {
+            let p = p.into_path().map_err(|e| e.to_string())?;
+            std::fs::write(&p, contents).map_err(|e| e.to_string())?;
+            Ok(Some(p.to_string_lossy().to_string()))
+        }
+        None => Ok(None),
+    }
+}
+
+#[tauri::command]
+async fn open_text_file(app: AppHandle) -> Result<Option<String>, String> {
+    let caminho = app
+        .dialog()
+        .file()
+        .add_filter("Save do Paddock", &["json"])
+        .blocking_pick_file();
+    match caminho {
+        Some(p) => {
+            let p = p.into_path().map_err(|e| e.to_string())?;
+            std::fs::read_to_string(&p).map(Some).map_err(|e| e.to_string())
+        }
+        None => Ok(None),
+    }
+}
+
+#[tauri::command]
+fn open_url(app: AppHandle, url: String) -> Result<(), String> {
+    // so abre a API local no navegador (painel do Race Control)
+    if !url.starts_with(&format!("http://127.0.0.1:{API_PORT}/")) {
+        return Err("url nao permitida".into());
+    }
+    use tauri_plugin_opener::OpenerExt;
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn quit_app(app: AppHandle) {
+    stop_backend(&app);
+    app.exit(0);
+}
+
+// ---------------------------------------------------------------- app
+
+pub fn run() {
+    let atalho = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::KeyO);
+
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(move |app, sc, ev| {
+                    if sc == &atalho && ev.state() == ShortcutState::Pressed {
+                        toggle_overlay(app.clone());
+                    }
+                })
+                .build(),
+        )
+        .manage(AppState {
+            backend: Mutex::new(None),
+            overlay_enabled: AtomicBool::new(true),
+            game_running: AtomicBool::new(false),
+        })
+        .invoke_handler(tauri::generate_handler![
+            set_overlay_enabled,
+            toggle_overlay,
+            game_running,
+            data_dir_cmd,
+            save_text_file,
+            open_text_file,
+            open_url,
+            quit_app
+        ])
+        .setup(move |app| {
+            let handle = app.handle().clone();
+            if let Err(e) = start_backend(&handle) {
+                eprintln!("nao consegui iniciar o backend: {e}");
+            }
+            create_overlay(&handle)?;
+            if let Err(e) = handle.global_shortcut().register(atalho) {
+                eprintln!("atalho do overlay indisponivel: {e}");
+            }
+            watch_game(handle);
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("erro ao montar o app");
+
+    app.run(|app, ev| match ev {
+        RunEvent::WindowEvent {
+            label,
+            event: tauri::WindowEvent::CloseRequested { .. },
+            ..
+        } if label == "main" => {
+            // fechar a janela principal encerra tudo, overlay e backend juntos
+            stop_backend(app);
+            app.exit(0);
+        }
+        RunEvent::Exit => stop_backend(app),
+        _ => {}
+    });
+}
