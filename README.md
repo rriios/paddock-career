@@ -33,6 +33,23 @@ desktop para Windows (Tauri) com o **Race Control** embutido.
   equipe: quando o grid do jogo muda, vira notícia "OFICIAL" e os rumores são
   marcados como confirmados ou não. Reuniões secretas e propostas do jogo
   (que não saem pelo UDP) podem ser registradas no botão "Aconteceu no jogo".
+- **Temporada (Pacote 2):**
+  - **Rival:** a partir da 2ª corrida, o piloto da IA mais perto de você na
+    tabela (o companheiro não conta). Placar de quali e corrida, rival no
+    overlay e no briefing; troca quando ele fica 4+ posições longe.
+  - **Metas da equipe:** uma principal (posição no campeonato pelo nível do
+    carro) e duas bônus, com "no ritmo" durante o ano.
+  - **Reputação 0-100:** resultado x carro, duelo com o companheiro, metas e
+    disciplina; carrega de uma temporada para a outra.
+  - **Contratos:** no fim do ano chegam propostas como e-mail do empresário
+    (salário fictício, anos, 1º/2º piloto). Assinar no Paddock é opcional. A
+    troca é feita no jogo: o Paddock detecta pela telemetria (Participants)
+    quando você aparece no carro novo em uma etapa da carreira, registra e
+    publica a notícia oficial. Assinou e não foi = quebra de contrato.
+    Detecção errada (corrida rápida na mesma pista) pode ser desfeita.
+  - **Dificuldade da IA por pista:** compara seu ritmo puro com a meta da
+    equipe na última quali/corrida ali. Calibra com os seus próprios dados
+    (% da volta por nível) quando você corre em 2 dificuldades diferentes.
 - **Saves exportáveis** em `.json` (levam junto a telemetria das sessões).
 - **Configura a telemetria do jogo** sozinho (arquivo de config do F1 25,
   com backup).
@@ -54,6 +71,7 @@ desktop para Windows (Tauri) com o **Race Control** embutido.
 backend/   Python: Race Control (captura UDP, banco, API) + modo carreira
   racecontrol/career.py       regras da carreira (ligação, desafios, palpites...)
   racecontrol/news.py         notícias, rumores e confirmação pelo grid real
+  racecontrol/season.py       rival, metas, reputação, contratos, dificuldade da IA
   racecontrol/career_api.py   endpoints /api/careers, /api/career/*, /api/system/*
   racecontrol/system.py       leitura/ajuste da telemetria do F1 25
   paddock_backend.py          processo único: captura + API + sync da carreira

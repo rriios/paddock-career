@@ -8,7 +8,7 @@ import threading
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from . import buttons, career, career_data, news, system
+from . import buttons, career, career_data, news, season, system
 
 router = APIRouter(prefix="/api")
 
@@ -207,6 +207,28 @@ class GameEventIn(BaseModel):
 @router.post("/careers/{cid}/news/game-event")
 def game_event(cid: int, body: GameEventIn):
     return _erro(news.registrar_evento_jogo, _c(), cid, body.tipo, body.equipe)
+
+
+# ------------------------------------------------------------ temporada (pacote 2)
+
+@router.get("/careers/{cid}/season")
+def season_summary(cid: int):
+    """Rival, metas da equipe, reputacao, propostas, trocas e dificuldade."""
+    return _erro(season.resumo, _c(), cid)
+
+
+class OfferDecisionIn(BaseModel):
+    acao: str   # assinar | recusar | reabrir
+
+
+@router.post("/careers/{cid}/offers/{oid}")
+def decide_offer(cid: int, oid: int, body: OfferDecisionIn):
+    return _erro(season.decidir_proposta, _c(), cid, oid, body.acao)
+
+
+@router.post("/careers/{cid}/team-change/undo")
+def undo_team_change(cid: int):
+    return _erro(season.desfazer_troca, _c(), cid)
 
 
 @router.get("/careers/{cid}/export")

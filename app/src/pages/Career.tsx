@@ -8,6 +8,10 @@ import {
   type Achievement,
   type Briefing,
   type Challenge,
+  type Dificuldade,
+  type Oferta,
+  type Rival,
+  type SeasonSummary,
   type NewsCategoria,
   type NewsItem,
   type NewsList,
@@ -23,6 +27,8 @@ const TABS = [
   ["visao", "Visão geral"],
   ["briefing", "Briefing"],
   ["noticias", "Notícias"],
+  ["temporada", "Temporada"],
+  ["contratos", "Contratos"],
   ["calendario", "Calendário"],
   ["campeonato", "Campeonato"],
   ["desafios", "Desafios"],
@@ -80,6 +86,8 @@ export default function CareerPage({ ctx, tab: tabInicial }: { ctx: AppCtx; tab?
       {tab === "visao" && <Visao ctx={ctx} />}
       {tab === "briefing" && <BriefingTab ctx={ctx} />}
       {tab === "noticias" && <Noticias ctx={ctx} onLidas={() => setNaoLidas(0)} />}
+      {tab === "temporada" && <Temporada ctx={ctx} />}
+      {tab === "contratos" && <Contratos ctx={ctx} />}
       {tab === "calendario" && <Calendario ctx={ctx} />}
       {tab === "campeonato" && <Campeonato ctx={ctx} />}
       {tab === "desafios" && <Desafios ctx={ctx} />}
@@ -311,7 +319,11 @@ function BriefingTab({ ctx }: { ctx: AppCtx }) {
             {b.clima?.dificuldade_ia ? (
               <div className="stat-card"><b>{b.clima.dificuldade_ia}</b><span>Dificuldade da IA</span></div>
             ) : null}
+            {b.dificuldade?.sugerida != null ? (
+              <div className="stat-card"><b>{b.dificuldade.sugerida}</b><span>IA sugerida</span></div>
+            ) : null}
           </div>
+          {b.dificuldade && <p className="muted" style={{ fontSize: 13, lineHeight: 1.5, marginBottom: 0 }}>{b.dificuldade.motivo}</p>}
         </div>
 
         <h2 className="section">Previsão do tempo</h2>
@@ -360,6 +372,13 @@ function BriefingTab({ ctx }: { ctx: AppCtx }) {
             <p className="muted">A tabela aparece depois da primeira corrida com telemetria.</p>
           )}
 
+          {b.rival && (
+            <>
+              <h2 className="section">Rival da temporada</h2>
+              <RivalResumo r={b.rival} />
+            </>
+          )}
+
           <h2 className="section">Seu histórico aqui</h2>
           {b.historico?.length ? (
             <table className="tbl">
@@ -406,6 +425,251 @@ function BriefingTab({ ctx }: { ctx: AppCtx }) {
             </p>
           ) : (
             <p className="muted">Sem palpite ainda. Faça na aba Palpites antes da quali.</p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- temporada
+
+function RivalResumo({ r }: { r: Rival }) {
+  const diff = r.seus_pontos - r.pontos;
+  return (
+    <>
+      <p style={{ margin: "0 0 8px" }}>
+        <b>{r.piloto}</b> <span className="muted">· {r.equipe} · P{r.pos ?? "-"}, {r.pontos} pts</span>
+        <br />
+        <span className={diff >= 0 ? "ok-text" : "error"}>
+          {diff >= 0 ? `Você está ${diff} pts à frente` : `Você está ${-diff} pts atrás`}
+        </span>
+      </p>
+      <table className="tbl">
+        <thead><tr><th></th><th>Você</th><th>Rival</th></tr></thead>
+        <tbody>
+          <tr><td className="muted">Quali</td><td className="num">{r.placar.quali.voce}</td><td className="num">{r.placar.quali.rival}</td></tr>
+          <tr><td className="muted">Corrida</td><td className="num">{r.placar.corrida.voce}</td><td className="num">{r.placar.corrida.rival}</td></tr>
+        </tbody>
+      </table>
+    </>
+  );
+}
+
+const META_ST: Record<string, string> = { aberta: "em andamento", cumprida: "cumprida", falhou: "não cumprida" };
+
+function Temporada({ ctx }: { ctx: AppCtx }) {
+  const c = ctx.active!;
+  const [s, setS] = useState<SeasonSummary | null>(null);
+  useEffect(() => {
+    get<SeasonSummary>(`/api/careers/${c.id}/season`).then(setS).catch(() => {});
+  }, [c.id, c.updated_at]);
+  if (!s) return null;
+  const rep = s.reputacao;
+  const d = rep.detalhe;
+
+  return (
+    <div className="grid-2" style={{ gridTemplateColumns: "1.2fr 1fr" }}>
+      <div>
+        <div className="panel">
+          <div className="eyebrow">Metas da {c.team_name} para {c.season_year}</div>
+          {s.metas.map((m) => (
+            <div key={m.id} className={`challenge ${m.status === "cumprida" ? "ok" : m.status === "falhou" ? "fail" : ""}`}>
+              <div className="st">{m.status === "cumprida" ? "✓" : m.status === "falhou" ? "✕" : m.tipo === "principal" ? "★" : "+"}</div>
+              <div style={{ flex: 1 }}>
+                <b>{m.titulo}</b>
+                <div className="muted" style={{ fontSize: 12 }}>
+                  {m.tipo === "principal" ? "Meta principal" : "Bônus"} · {META_ST[m.status]}
+                  {m.status === "aberta" && m.atual != null && <> · agora: {fmtMeta(m)} · {m.no_ritmo ? "no ritmo" : "abaixo do ritmo"}</>}
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <h2 className="section">Rival da temporada</h2>
+        {s.rival ? (
+          <div className="panel"><RivalResumo r={s.rival} /></div>
+        ) : (
+          <p className="muted">O rival aparece depois da segunda corrida com telemetria: o piloto mais perto de você na tabela (o companheiro não conta).</p>
+        )}
+
+        <h2 className="section">Dificuldade da IA</h2>
+        <DificuldadeCard d={s.dificuldade} />
+      </div>
+
+      <div>
+        <div className="panel">
+          <div className="eyebrow">Reputação no paddock</div>
+          <h2 className="display" style={{ fontSize: 64, margin: "6px 0 0" }}>{rep.valor}</h2>
+          <p style={{ marginTop: 0 }}><b>{rep.nivel}</b></p>
+          <div className="rep-bar"><span style={{ width: `${rep.valor}%` }} /></div>
+          {d.corridas ? (
+            <table className="tbl" style={{ marginTop: 14 }}>
+              <tbody>
+                <tr><td>Resultado x carro</td><td className="num">{d.desempenho}/40</td></tr>
+                <tr><td>Duelo com o companheiro</td><td className="num">{d.companheiro}/20</td></tr>
+                <tr><td>Metas da equipe</td><td className="num">{d.metas}/25</td></tr>
+                <tr><td>Disciplina</td><td className="num">{d.disciplina}/15</td></tr>
+                {rep.coletiva ? <tr><td>Coletivas</td><td className="num">{rep.coletiva > 0 ? "+" : ""}{rep.coletiva}</td></tr> : null}
+              </tbody>
+            </table>
+          ) : null}
+          <p className="muted" style={{ fontSize: 12, lineHeight: 1.5, marginTop: 12 }}>
+            {rep.anterior != null
+              ? `Começou o ano em ${rep.anterior}. A temporada atual pesa ${Math.round(rep.peso_temporada * 100)}%.`
+              : `Estreante começa em ${rep.base}. A temporada pesa mais a cada corrida, até 8.`}{" "}
+            No fim do ano, é ela que decide quais equipes mandam proposta: top {">"}= 75, meio do grid {">"}= 50, fundo {">"}= 25.
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function fmtMeta(m: { code: string; atual: number | null; alvo: number }) {
+  if (m.atual == null) return "-";
+  if (m.code === "campeonato") return `P${m.atual}`;
+  if (m.code === "companheiro") return m.atual > 0 ? `+${m.atual} no duelo` : `${m.atual} no duelo`;
+  if (m.code === "rival") return m.atual > 0 ? `${m.atual} posições à frente` : `${-m.atual} posições atrás`;
+  if (m.code === "sem_abandono") return `${m.atual} abandono(s)`;
+  return `${m.atual} de ${m.alvo}`;
+}
+
+function DificuldadeCard({ d }: { d: Dificuldade | null }) {
+  if (!d) return <p className="muted">Temporada encerrada.</p>;
+  return (
+    <div className="panel">
+      <div className="eyebrow">{d.pista}</div>
+      {d.sugerida != null ? (
+        <div className="stat-cards" style={{ marginTop: 10 }}>
+          <div className="stat-card"><b>{d.atual}</b><span>IA usada</span></div>
+          <div className="stat-card"><b>{d.sugerida}</b><span>Sugerida</span></div>
+          <div className="stat-card"><b>P{d.ritmo_pos}</b><span>Seu ritmo dava</span></div>
+        </div>
+      ) : null}
+      <p className="muted" style={{ fontSize: 13, lineHeight: 1.5, marginBottom: 0 }}>{d.motivo}</p>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- contratos
+
+const OFERTA_ST: Record<string, string> = {
+  aberta: "aguardando você",
+  assinada: "assinada · esperando o jogo",
+  recusada: "recusada",
+  cumprida: "confirmada pela telemetria",
+  quebrada: "contrato quebrado",
+  expirada: "expirou",
+};
+
+function Contratos({ ctx }: { ctx: AppCtx }) {
+  const c = ctx.active!;
+  const [s, setS] = useState<SeasonSummary | null>(null);
+  const [aberta, setAberta] = useState<number | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const carregar = () => get<SeasonSummary>(`/api/careers/${c.id}/season`).then(setS).catch(() => {});
+  useEffect(() => {
+    carregar();
+  }, [c.id, c.updated_at]);
+
+  const decidir = async (o: Oferta, acao: "assinar" | "recusar" | "reabrir") => {
+    setErro(null);
+    try {
+      await post(`/api/careers/${c.id}/offers/${o.id}`, { acao });
+      if (acao === "assinar") ctx.toast(`Pré-contrato com a ${o.equipe}. Agora é com você no jogo.`);
+      await carregar();
+    } catch (e) {
+      setErro((e as Error).message);
+    }
+  };
+
+  const desfazer = async () => {
+    setErro(null);
+    try {
+      await post(`/api/careers/${c.id}/team-change/undo`);
+      await ctx.refresh();
+      ctx.toast("Troca desfeita");
+    } catch (e) {
+      setErro((e as Error).message);
+    }
+  };
+
+  if (!s) return null;
+  const ultimaTroca = s.trocas.find((t) => !t.desfeita);
+
+  return (
+    <div className="grid-2" style={{ gridTemplateColumns: "1.4fr 1fr" }}>
+      <div>
+        <div className="eyebrow" style={{ marginBottom: 10 }}>Caixa de entrada do empresário</div>
+        {s.propostas.length === 0 && (
+          <p className="muted">
+            Nenhuma proposta ainda. Elas chegam no fim da temporada, conforme a sua reputação e as metas da equipe.
+          </p>
+        )}
+        {s.propostas.map((o) => (
+          <div key={o.id} className={`news ${o.tipo === "renovacao" ? "fato" : "futuro"} email`}>
+            <div className="meta">
+              <span>{o.tipo === "renovacao" ? "Renovação" : "Proposta"} · para {o.para_ano}</span>
+              <span className={`selo ${o.status}`}>{OFERTA_ST[o.status]}</span>
+            </div>
+            <b className="manchete" style={{ cursor: "pointer" }} onClick={() => setAberta(aberta === o.id ? null : o.id)}>
+              {o.equipe}: {o.anos} ano(s) · {o.papel === "primeiro" ? "1º piloto" : "2º piloto"} · US$ {o.salario_mi.toFixed(1)} mi/ano
+            </b>
+            {aberta === o.id && <p style={{ whiteSpace: "pre-line" }}>{o.email}</p>}
+            <div className="row" style={{ marginTop: 10 }}>
+              <button className="btn" data-nav onClick={() => setAberta(aberta === o.id ? null : o.id)}>
+                {aberta === o.id ? "Fechar e-mail" : "Ler e-mail"}
+              </button>
+              {(o.status === "aberta" || o.status === "recusada") && (
+                <button className="btn primary" data-nav onClick={() => decidir(o, "assinar")}>Assinar</button>
+              )}
+              {o.status === "aberta" && <button className="btn" data-nav onClick={() => decidir(o, "recusar")}>Recusar</button>}
+              {o.status === "assinada" && <button className="btn" data-nav onClick={() => decidir(o, "reabrir")}>Voltar atrás</button>}
+            </div>
+          </div>
+        ))}
+        {erro && <p className="error">{erro}</p>}
+      </div>
+
+      <div>
+        <div className="panel">
+          <h2 className="section" style={{ marginTop: 0 }}>Como funciona</h2>
+          <p className="muted" style={{ fontSize: 13, lineHeight: 1.6 }}>
+            Assinar aqui é opcional, só para a história. A troca de verdade você faz no F1 25. Quando você aparecer
+            com o carro novo em qualquer sessão de uma etapa da carreira, o Paddock reconhece pela telemetria,
+            registra a troca e publica a notícia oficial. Assinou com uma equipe e apareceu em outra? Vira quebra de
+            contrato. O Paddock nunca troca você de equipe sozinho.
+          </p>
+        </div>
+
+        <div className="panel" style={{ marginTop: 16 }}>
+          <h2 className="section" style={{ marginTop: 0 }}>Trocas de equipe</h2>
+          {s.trocas.length ? (
+            <table className="tbl">
+              <tbody>
+                {s.trocas.map((t) => (
+                  <tr key={t.id} style={t.desfeita ? { opacity: 0.4 } : undefined}>
+                    <td className="num">Etapa {t.round}</td>
+                    <td>{t.de} → {t.para}</td>
+                    <td className="muted">{t.desfeita ? "desfeita" : "telemetria"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <p className="muted">Nenhuma troca nesta temporada. Você está na {c.team_name}.</p>
+          )}
+          {ultimaTroca && (
+            <>
+              <p className="muted" style={{ fontSize: 12, lineHeight: 1.5 }}>
+                Correu com outra equipe fora da carreira (corrida rápida, por exemplo) na mesma pista? Desfaça aqui.
+              </p>
+              <button className="btn danger" data-nav onClick={desfazer}>
+                Não foi troca: voltar para a {ultimaTroca.de}
+              </button>
+            </>
           )}
         </div>
       </div>
