@@ -179,3 +179,19 @@ def test_export_import_leva_coletiva_e_redes(conn, tmp_path):
     assert social.seguidores(outro, novo) == social.seguidores(conn, cid)
     career.delete(outro, novo)
     assert not outro.execute("SELECT 1 FROM career_press_q").fetchall()
+
+
+def test_coletiva_entra_na_reputacao_e_traz_o_rival(conn):
+    from racecontrol import season
+    cid = career.create(conn, "Jogador", 27, 3, 2025)
+    corrida(conn, 0, PADRAO)
+    corrida(conn, 2, PADRAO)
+    antes = season.reputacao(conn, cid)["valor"]
+    p = coletiva.pendente(conn, cid)
+    rival = season.rival(conn, cid)
+    if rival:
+        assert any(q["tema"] == "rival" and rival["piloto"] in q["pergunta"]
+                   for q in p["perguntas"]) or len(p["perguntas"]) == coletiva.MAX_PERGUNTAS
+    for q in p["perguntas"]:
+        coletiva.responder(conn, cid, p["id"], q["id"], 2)
+    assert season.reputacao(conn, cid)["valor"] < antes

@@ -154,6 +154,10 @@ def _migrar(conn):
         # qual linha do resultado e a sua
         conn.execute("ALTER TABLE sessions ADD COLUMN player_idx INTEGER")
         conn.commit()
+    if "ai_difficulty" not in cols:
+        # dificuldade da IA da sessao (pacote Session); base da sugestao por pista
+        conn.execute("ALTER TABLE sessions ADD COLUMN ai_difficulty INTEGER")
+        conn.commit()
 
 
 def connect(path: Path | str = DB_PATH) -> sqlite3.Connection:
@@ -226,6 +230,12 @@ def upsert_session(conn, uid, season_id, track_id, track_name, session_type,
 def set_player_idx(conn, uid, player_idx: int):
     conn.execute("UPDATE sessions SET player_idx = ? WHERE session_uid = ?",
                  (player_idx, uid))
+    conn.commit()
+
+
+def set_ai_difficulty(conn, uid, valor: int):
+    conn.execute("UPDATE sessions SET ai_difficulty = ? WHERE session_uid = ?",
+                 (valor, uid))
     conn.commit()
 
 
