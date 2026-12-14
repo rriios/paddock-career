@@ -372,9 +372,135 @@ export interface Overlay {
   palpite: Prediction | null;
   conquistas_novas: string[];
   noticias_urgentes: string[];
+  coletiva_pendente?: { id: number; round: number; gp: string } | null;
   engenheiro: Engenheiro | null;
   pagina: "corrida" | "estrategia";
   rival: { piloto: string; pos: number | null; diferenca_ms: number | null } | null;
+}
+
+// ---------------------------------------------------------------- coletiva
+
+export type Tom = "diplomatica" | "confiante" | "polemica";
+
+export interface PressQuestion {
+  id: number;
+  ordem: number;
+  tema: string;
+  jornalista: string;
+  veiculo: string;
+  pergunta: string;
+  opcoes: { tom: Tom; texto: string }[];
+  escolha: number | null;
+  rep_delta: number;
+  fas_delta: number;
+  resposta?: string;
+  tom?: Tom;
+}
+
+export interface Press {
+  id: number;
+  round: number;
+  gp_name: string;
+  status: "pendente" | "respondida" | "pulada";
+  rep_delta: number;
+  perguntas: PressQuestion[];
+}
+
+export interface PressList {
+  pendente: Press | null;
+  historico: Press[];
+  ajuste_reputacao: number;
+  tons: Record<Tom, number>;
+}
+
+// ---------------------------------------------------------------- redes sociais
+
+export interface SocialPost {
+  id: number;
+  round: number;
+  origem: "resultado" | "coletiva" | "temporada";
+  tipo_autor: "fa" | "torcida" | "jornalista" | "equipe" | "piloto";
+  autor: string;
+  handle: string | null;
+  texto: string;
+  hashtags: string;
+  curtidas: number;
+  repostagens: number;
+  humor: "positivo" | "negativo" | "neutro";
+}
+
+export interface SocialFeed {
+  rede: string;
+  perfil: { nome: string; handle: string; equipe: string; seguidores: number };
+  historico: { round: number; seguidores: number; delta: number; motivo: string }[];
+  posts: SocialPost[];
+  em_alta: { tag: string; posts: number; curtidas: number }[];
+}
+
+// ---------------------------------------------------------------- hall da fama
+
+export interface HallTotais {
+  corridas: number;
+  vitorias: number;
+  podios: number;
+  poles: number;
+  voltas_rapidas: number;
+  pontos: number;
+  abandonos: number;
+  vitorias_sprint: number;
+  titulos: number;
+  temporadas: number;
+}
+
+export interface HallSeason {
+  career_id: number;
+  ano: number;
+  equipe: string;
+  numero: number;
+  terminada: boolean;
+  campeao: boolean;
+  posicao: number | null;
+  posicao_equipe: number | null;
+  corridas: number;
+  vitorias: number;
+  podios: number;
+  poles: number;
+  voltas_rapidas: number;
+  pontos: number;
+  abandonos: number;
+}
+
+export interface Hall {
+  raiz: number;
+  piloto: string;
+  numero: number;
+  equipe_atual: string;
+  temporadas: HallSeason[];
+  totais: HallTotais;
+  equipes: string[];
+  momentos: { ano: number; round: number; gp: string; tipo: string; titulo: string; texto: string }[];
+  recordes: { titulo: string; valor: string | number; detalhe: string }[];
+  seguidores: number;
+}
+
+export interface HallAll {
+  carreiras: {
+    raiz: number;
+    piloto: string;
+    numero: number;
+    equipe_atual: string;
+    totais: HallTotais;
+    equipes: string[];
+    seguidores: number;
+    anos: number[];
+  }[];
+  geral: { corridas: number; vitorias: number; podios: number; poles: number; pontos: number; titulos: number; temporadas: number };
+}
+
+export function compacto(n: number): string {
+  if (Math.abs(n) >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(".", ",")} mi`;
+  if (Math.abs(n) >= 1_000) return `${(n / 1_000).toFixed(n >= 100_000 ? 0 : 1).replace(".", ",")} mil`;
+  return String(n);
 }
 
 // ---------------------------------------------------------------- util

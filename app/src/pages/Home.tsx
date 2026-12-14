@@ -31,6 +31,9 @@ export default function Home({ ctx }: { ctx: AppCtx }) {
         <button className="pill" data-nav onClick={atalho("recordes")}>Recordes</button>
         <button className="pill" data-nav onClick={atalho("conquistas")}>Conquistas</button>
         <button className="pill" data-nav onClick={atalho("campeonato")}>Campeonato</button>
+        <button className="pill" data-nav onClick={atalho("coletiva")}>Coletiva</button>
+        <button className="pill" data-nav onClick={atalho("redes")}>Redes</button>
+        <button className="pill" data-nav onClick={atalho("hall")}>Hall da fama</button>
       </div>
 
       <div className="tiles">

@@ -26,9 +26,11 @@ import time
 from . import appendix as ap
 from . import buttons
 from . import career_data as cd
+from . import coletiva
 from . import engineer
 from . import news
 from . import season
+from . import social
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS careers (
@@ -122,6 +124,10 @@ CREATE TABLE IF NOT EXISTS paddock_settings (
 );
 """
 
+# coletiva e redes sociais
+_TABELAS_MIDIA = ("career_press", "career_press_q", "career_social_posts",
+                  "career_social_followers")
+
 PONTUAVEIS = ("corrida", "sprint")
 LIGAVEIS = ("corrida", "sprint", "quali")
 TEST_TRACK = 99
@@ -133,6 +139,8 @@ def init(conn: sqlite3.Connection):
     conn.commit()
     news.init(conn)
     season.init(conn)
+    coletiva.init(conn)
+    social.init(conn)
 
 
 # ------------------------------------------------------------ configuracoes
@@ -261,7 +269,7 @@ def activate(conn, career_id: int):
 def delete(conn, career_id: int):
     for t in ("career_rounds", "career_sessions", "career_results",
               "career_challenges", "career_predictions", "career_achievements",
-              "career_news", *season.TABELAS):
+              "career_news", *season.TABELAS, *_TABELAS_MIDIA):
         conn.execute(f"DELETE FROM {t} WHERE career_id = ?", (career_id,))
     conn.execute("DELETE FROM careers WHERE id = ?", (career_id,))
     conn.commit()
@@ -964,10 +972,16 @@ def _fechar_etapa(conn, cid: int, rnd: int, corrida: dict | None,
     urgentes += _avancar(conn, cid)
     for code in _conferir_conquistas(conn, cid, rnd):
         eventos.append({"tipo": "conquista", "code": code})
-    urgentes += news.ao_fechar_etapa(conn, cid, rnd, standings(conn, cid))
+    tabela = standings(conn, cid)
+    urgentes += news.ao_fechar_etapa(conn, cid, rnd, tabela)
     for n in urgentes:
         if n and n["urgente"]:
             eventos.append({"tipo": "noticia_urgente", "manchete": n["manchete"]})
+    # coletiva e redes sociais so com corrida de verdade (telemetria ou manual)
+    if corrida:
+        social.ao_fechar_etapa(conn, cid, rnd, tabela)
+        if coletiva.ao_fechar_etapa(conn, cid, rnd, tabela):
+            eventos.append({"tipo": "coletiva", "round": rnd})
     return eventos
 
 
@@ -1092,7 +1106,7 @@ def records(conn, cid: int) -> dict:
 EXPORT_VERSION = 1
 _TABELAS = ("career_rounds", "career_sessions", "career_results",
             "career_challenges", "career_predictions", "career_achievements",
-            "career_news", *season.TABELAS)
+            "career_news", *season.TABELAS, *_TABELAS_MIDIA)
 
 
 def export(conn, cid: int) -> dict:
@@ -1182,7 +1196,13 @@ def overlay(conn, live: dict) -> dict:
         "pagina": _pagina_overlay(conn),
         "noticias_urgentes": news.urgentes_recentes(conn, cid),
         "rival": _rival_overlay(conn, cid, live, jogador),
+        "coletiva_pendente": _coletiva_resumo(conn, cid),
     }
+
+
+def _coletiva_resumo(conn, cid: int) -> dict | None:
+    p = coletiva.pendente(conn, cid)
+    return p and {"id": p["id"], "round": p["round"], "gp": p["gp_name"]}
 
 
 def _rival_overlay(conn, cid: int, live: dict, jogador: dict | None) -> dict | None:

@@ -434,6 +434,73 @@ body.overlay-mode #root { background: transparent; }
 .badge { display: inline-block; min-width: 18px; padding: 1px 6px; margin-left: 6px; border-radius: 9px; background: var(--accent); color: #0b0c0f; font-size: 11px; font-family: inherit; font-style: normal; }
 .ov-toast.urgente { background: #fff; }
 
+/* ------------------------------------------------ coletiva de imprensa */
+.press-banner {
+  display: flex; align-items: center; gap: 14px; padding: 14px 16px; margin-bottom: 14px;
+  border: 1px solid var(--accent); border-radius: 12px;
+  background: linear-gradient(135deg, rgba(255, 90, 31, 0.18), var(--card) 60%);
+}
+.press-room { background: linear-gradient(160deg, var(--card-2), var(--card) 50%); }
+.press-question { padding: 14px 16px; border-radius: 12px; background: var(--bg-2); border: 1px solid var(--line); margin-top: 6px; }
+.press-who { display: flex; gap: 6px; font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; font-weight: 700; }
+.press-q { font-size: 20px; line-height: 1.35; margin-top: 8px; font-weight: 600; }
+.press-options { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.press-option {
+  display: flex; gap: 12px; align-items: baseline; text-align: left; padding: 12px 14px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit; font-size: 15px; cursor: pointer;
+}
+.press-option:hover, .press-option:focus { border-color: var(--accent); outline: none; }
+.press-option .tom { flex: none; width: 92px; }
+.press-qa { padding: 10px 0; border-bottom: 1px solid rgba(42, 46, 56, 0.6); font-size: 14px; line-height: 1.5; }
+.press-qa .muted { font-size: 12px; margin-bottom: 2px; }
+.press-hist { margin-bottom: 10px; padding: 14px 16px; }
+.efeito { display: block; font-size: 11px; color: var(--muted); letter-spacing: 0.06em; text-transform: uppercase; margin-top: 2px; }
+.tom { font-size: 11px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; margin-right: 6px; }
+.tom.diplomatica { color: var(--ok); }
+.tom.confiante { color: var(--accent-2); }
+.tom.polemica { color: var(--fail); }
+.tom-bar { display: flex; gap: 3px; margin-top: 14px; border-radius: 8px; overflow: hidden; }
+.tom-fill { padding: 6px 8px; font-size: 11px; font-weight: 800; color: #0b0c0f; white-space: nowrap; overflow: hidden; }
+.tom-fill.diplomatica { background: var(--ok); }
+.tom-fill.confiante { background: var(--accent-2); }
+.tom-fill.polemica { background: var(--fail); }
+
+/* ------------------------------------------------ redes sociais */
+.post { display: flex; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); margin-bottom: 8px; }
+.post.compacto { padding: 8px 10px; background: var(--bg-2); }
+.post-av {
+  flex: none; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center;
+  font-weight: 800; font-size: 13px; background: var(--card-2); border: 2px solid var(--line);
+}
+.post.compacto .post-av { width: 30px; height: 30px; font-size: 11px; }
+.post-av.jornalista { border-color: var(--muted); }
+.post-av.piloto { border-color: var(--purple); }
+.post-av.equipe { border-color: var(--accent); }
+.post-av.torcida { border-color: var(--accent-2); }
+.post-head { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; font-size: 13px; }
+.post-tipo { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; padding: 1px 6px; border-radius: 6px; border: 1px solid var(--line); color: var(--muted); }
+.post-tipo.piloto { color: var(--purple); border-color: rgba(179, 107, 255, 0.4); }
+.post-txt { margin-top: 4px; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+.post.compacto .post-txt { font-size: 13px; }
+.post-tags { color: var(--accent-2); }
+.post-meta { margin-top: 6px; font-size: 12px; color: var(--muted); }
+.trend {
+  display: flex; gap: 10px; align-items: baseline; width: 100%; padding: 8px 4px; background: none; border: 0;
+  border-bottom: 1px solid rgba(42, 46, 56, 0.6); color: var(--text); font: inherit; cursor: pointer; text-align: left;
+}
+.trend:hover, .trend:focus { color: var(--accent-2); outline: none; }
+
+/* ------------------------------------------------ hall da fama */
+.hall-gold b { color: #ffd34d; }
+.timeline { display: flex; flex-direction: column; gap: 2px; max-height: 520px; overflow: auto; }
+.moment { display: flex; gap: 12px; padding: 8px 0; border-bottom: 1px solid rgba(42, 46, 56, 0.6); }
+.moment-ico { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--card-2); color: var(--accent-2); }
+.moment.titulo .moment-ico { background: #ffd34d; color: #0b0c0f; }
+.moment.vitoria .moment-ico, .moment.hat_trick .moment-ico { color: #ffd34d; }
+.moment.frase .moment-ico { color: var(--fail); }
+.moment.equipe .moment-ico { color: var(--ok); }
+.record-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid rgba(42, 46, 56, 0.6); }
+.record-val { margin-left: auto; font-family: var(--display); font-weight: 900; font-style: italic; font-size: 30px; color: var(--accent-2); white-space: nowrap; }
 /* ---------------------------------------------------------------- temporada e contratos */
 
 .rep-bar { height: 8px; border-radius: 4px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }

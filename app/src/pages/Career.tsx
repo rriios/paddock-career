@@ -16,12 +16,14 @@ import {
   type NewsItem,
   type NewsList,
   type Prediction,
+  type PressList,
   type SeasonInfo,
   type Records,
   type Round,
   type Standings,
 } from "../lib/api";
 import { useAutoFocus } from "../lib/nav";
+import { Coletiva, ColetivaBanner, HallDaFama, Redes, RedesMini } from "./Midia";
 
 const TABS = [
   ["visao", "Visão geral"],
@@ -29,22 +31,27 @@ const TABS = [
   ["noticias", "Notícias"],
   ["temporada", "Temporada"],
   ["contratos", "Contratos"],
+  ["coletiva", "Coletiva"],
+  ["redes", "Redes"],
   ["calendario", "Calendário"],
   ["campeonato", "Campeonato"],
   ["desafios", "Desafios"],
   ["palpites", "Palpites"],
   ["recordes", "Recordes"],
   ["conquistas", "Conquistas"],
+  ["hall", "Hall da fama"],
 ] as const;
 
 export default function CareerPage({ ctx, tab: tabInicial }: { ctx: AppCtx; tab?: string }) {
   const [tab, setTab] = useState(tabInicial ?? "visao");
   const c = ctx.active;
   const [naoLidas, setNaoLidas] = useState(0);
+  const [coletiva, setColetiva] = useState(false);
   useAutoFocus(tab);
   useEffect(() => {
     if (!c) return;
     get<NewsList>(`/api/careers/${c.id}/news`).then((n) => setNaoLidas(n.nao_lidas)).catch(() => {});
+    get<PressList>(`/api/careers/${c.id}/press`).then((p) => setColetiva(!!p.pendente)).catch(() => {});
   }, [c?.id, c?.updated_at, tab]);
   if (!c) return <p className="muted">Nenhuma carreira ativa.</p>;
 
@@ -79,13 +86,16 @@ export default function CareerPage({ ctx, tab: tabInicial }: { ctx: AppCtx; tab?
           >
             {nome}
             {id === "noticias" && naoLidas > 0 && tab !== "noticias" && <span className="badge">{naoLidas}</span>}
+            {id === "coletiva" && coletiva && tab !== "coletiva" && <span className="badge">!</span>}
           </button>
         ))}
       </div>
 
       {tab === "visao" && <Visao ctx={ctx} />}
       {tab === "briefing" && <BriefingTab ctx={ctx} />}
-      {tab === "noticias" && <Noticias ctx={ctx} onLidas={() => setNaoLidas(0)} />}
+      {tab === "noticias" && <Noticias ctx={ctx} onLidas={() => setNaoLidas(0)} irPara={setTab} />}
+      {tab === "coletiva" && <Coletiva ctx={ctx} />}
+      {tab === "redes" && <Redes ctx={ctx} />}
       {tab === "temporada" && <Temporada ctx={ctx} />}
       {tab === "contratos" && <Contratos ctx={ctx} />}
       {tab === "calendario" && <Calendario ctx={ctx} />}
@@ -94,6 +104,7 @@ export default function CareerPage({ ctx, tab: tabInicial }: { ctx: AppCtx; tab?
       {tab === "palpites" && <Palpites ctx={ctx} />}
       {tab === "recordes" && <Recordes ctx={ctx} />}
       {tab === "conquistas" && <Conquistas ctx={ctx} />}
+      {tab === "hall" && <HallDaFama ctx={ctx} />}
     </>
   );
 }
@@ -707,7 +718,7 @@ function NewsCard({ n, compacta, nova }: { n: NewsItem; compacta?: boolean; nova
     <div className={`news ${n.categoria} ${compacta ? "compacta" : ""} ${nova ? "nova" : ""}`}>
       <div className="meta">
         {n.urgente ? <span className="selo urgente">Urgente</span> : null}
-        <span>{CATEGORIA[n.categoria]}</span>
+        <span>{n.tipo === "declaracao" ? "Declaração" : CATEGORIA[n.categoria]}</span>
         {n.round ? <span>· etapa {n.round}</span> : null}
         {n.veiculo && (
           <span>
@@ -722,7 +733,7 @@ function NewsCard({ n, compacta, nova }: { n: NewsItem; compacta?: boolean; nova
   );
 }
 
-function Noticias({ ctx, onLidas }: { ctx: AppCtx; onLidas: () => void }) {
+function Noticias({ ctx, onLidas, irPara }: { ctx: AppCtx; onLidas: () => void; irPara: (tab: string) => void }) {
   const c = ctx.active!;
   const [filtro, setFiltro] = useState<NewsCategoria | "">("");
   const [dados, setDados] = useState<NewsList | null>(null);
@@ -749,6 +760,7 @@ function Noticias({ ctx, onLidas }: { ctx: AppCtx; onLidas: () => void }) {
   return (
     <div className="grid-2" style={{ gridTemplateColumns: "1.6fr 1fr" }}>
       <div>
+        <ColetivaBanner ctx={ctx} onIr={() => irPara("coletiva")} />
         <div className="news-filters">
           {FILTROS.map(([id, nome]) => (
             <button key={id} data-nav className={`btn ${filtro === id ? "primary" : ""}`} onClick={() => setFiltro(id)}>
@@ -772,6 +784,8 @@ function Noticias({ ctx, onLidas }: { ctx: AppCtx; onLidas: () => void }) {
           </p>
           <EventoJogo ctx={ctx} onFeito={carregar} />
         </div>
+
+        <RedesMini ctx={ctx} onIr={() => irPara("redes")} />
 
         <div className="panel" style={{ marginTop: 16 }}>
           <h2 className="section" style={{ marginTop: 0 }}>Placar dos veículos</h2>

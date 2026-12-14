@@ -8,7 +8,8 @@ import threading
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from . import buttons, career, career_data, news, season, system
+from . import (buttons, career, career_data, coletiva, halldafama, news, season,
+               social, system)
 
 router = APIRouter(prefix="/api")
 
@@ -208,6 +209,46 @@ class GameEventIn(BaseModel):
 def game_event(cid: int, body: GameEventIn):
     return _erro(news.registrar_evento_jogo, _c(), cid, body.tipo, body.equipe)
 
+
+# ------------------------------------------------------------ coletiva
+
+@router.get("/careers/{cid}/press")
+def list_press(cid: int):
+    return _erro(coletiva.listar, _c(), cid)
+
+
+class PressAnswerIn(BaseModel):
+    pergunta: int
+    opcao: int
+
+
+@router.post("/careers/{cid}/press/{pid}/answer")
+def answer_press(cid: int, pid: int, body: PressAnswerIn):
+    return _erro(coletiva.responder, _c(), cid, pid, body.pergunta, body.opcao)
+
+
+@router.post("/careers/{cid}/press/{pid}/skip")
+def skip_press(cid: int, pid: int):
+    return _erro(coletiva.pular, _c(), cid, pid)
+
+
+# ------------------------------------------------------------ redes sociais
+
+@router.get("/careers/{cid}/social")
+def list_social(cid: int):
+    return _erro(social.listar, _c(), cid)
+
+
+# ------------------------------------------------------------ hall da fama
+
+@router.get("/careers/{cid}/hall")
+def hall_career(cid: int):
+    return _erro(halldafama.linhagem, _c(), cid)
+
+
+@router.get("/hall")
+def hall_all():
+    return _erro(halldafama.todas, _c())
 
 # ------------------------------------------------------------ temporada (pacote 2)
 
