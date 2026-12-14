@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { get, gap, type Overlay as OverlayData } from "../lib/api";
+import { get, gap, type Engenheiro, type Overlay as OverlayData } from "../lib/api";
 
 // Janela transparente por cima do jogo. Não recebe clique (o Rust liga
 // ignore_cursor_events), entao e só leitura e atualiza sozinha.
@@ -26,6 +26,8 @@ export default function Overlay() {
 
   if (!o?.carreira) return null;
   const j = o.jogador;
+  const eng = o.ao_vivo ? o.engenheiro : null;
+  const estrategia = o.pagina === "estrategia" && !!eng;
 
   return (
     <div className="ov">
@@ -42,12 +44,23 @@ export default function Overlay() {
       </div>
 
       {o.safety_car && <div className="ov-toast" style={{ background: "#ffcc00" }}>{o.safety_car.toUpperCase()}</div>}
+      {eng && <AlertaCombustivel eng={eng} />}
 
+      {estrategia ? (
+        <Estrategia eng={eng!} volta={o.volta} />
+      ) : (
+        <>
       {j && (
         <div style={{ marginBottom: 8 }}>
           <div className="ov-line"><span className="muted">Largou</span><b>P{j.grid_pos || "-"}</b></div>
           <div className="ov-line"><span className="muted">Gap p/ frente</span><b>{gap(j.gap_frente_ms)}</b></div>
           <div className="ov-line"><span className="muted">Pneu</span><b>{j.pneu} · {j.pneu_voltas} voltas</b></div>
+          {eng && eng.pneu.estado !== "medindo" && (
+            <div className="ov-line">
+              <span className="muted">Pneu até {eng.pneu.limite}%</span>
+              <b className={`ov-${eng.pneu.estado}`}>{eng.pneu.estado === "fim" ? "no limite" : `volta ${eng.pneu.volta_limite}`}</b>
+            </div>
+          )}
           {j.punicao_s > 0 && <div className="ov-line"><span className="muted">Punição</span><b style={{ color: "var(--fail)" }}>+{j.punicao_s}s</b></div>}
         </div>
       )}
@@ -63,7 +76,17 @@ export default function Overlay() {
         );
       })}
 
-      {o.palpite?.p1 && (
+        </>
+      )}
+
+      {eng && (
+        <div className="ov-dots">
+          <span className={!estrategia ? "on" : ""} />
+          <span className={estrategia ? "on" : ""} />
+        </div>
+      )}
+
+      {!estrategia && o.palpite?.p1 && (
         <div className="muted" style={{ fontSize: 11, marginTop: 8 }}>
           Seu palpite: {[o.palpite.p1, o.palpite.p2, o.palpite.p3].filter(Boolean).join(" · ")}
         </div>
@@ -72,6 +95,72 @@ export default function Overlay() {
       {o.conquistas_novas.map((c) => (
         <div key={c} className="ov-toast">🏆 {c}</div>
       ))}
+    </div>
+  );
+}
+
+// Página 2: o que o engenheiro mede volta a volta.
+function Estrategia({ eng, volta }: { eng: Engenheiro; volta: number | null }) {
+  const p = eng.pneu;
+  const c = eng.combustivel;
+  const medindo = <b className="muted">medindo…</b>;
+  return (
+    <div style={{ marginBottom: 8 }}>
+      <div className="eyebrow" style={{ fontSize: 10, margin: "6px 0 2px" }}>Pneu</div>
+      <div className="ov-line"><span className="muted">Desgaste</span><b>{p.desgaste != null ? `${Math.round(p.desgaste)}%` : "-"}</b></div>
+      <div className="ov-line"><span className="muted">Por volta</span>{p.por_volta != null ? <b>{p.por_volta.toFixed(1)}%</b> : medindo}</div>
+      <div className="ov-line">
+        <span className="muted">Chega a {p.limite}%</span>
+        {p.estado === "medindo" ? medindo : (
+          <b className={`ov-${p.estado}`}>
+            {p.estado === "fim" ? "agora" : `volta ${p.volta_limite} (${p.voltas_ate_limite} v)`}
+          </b>
+        )}
+      </div>
+
+      {eng.janela_pit && (
+        <>
+          <div className="eyebrow" style={{ fontSize: 10, margin: "8px 0 2px" }}>Janela de pit do jogo</div>
+          <div className="ov-line">
+            <span className="muted">Ideal · última</span>
+            <b>
+              {eng.janela_pit.ideal ?? "-"} · {eng.janela_pit.ultima ?? "-"}
+              {volta && eng.janela_pit.ultima && volta > eng.janela_pit.ultima ? " (passou)" : ""}
+            </b>
+          </div>
+        </>
+      )}
+
+      {c && (
+        <>
+          <div className="eyebrow" style={{ fontSize: 10, margin: "8px 0 2px" }}>Combustível</div>
+          <div className="ov-line"><span className="muted">Consumo</span>{c.por_volta != null ? <b>{c.por_volta.toFixed(2)} kg/volta</b> : medindo}</div>
+          <div className="ov-line"><span className="muted">Dá para</span>{c.voltas_no_tanque != null ? <b>{c.voltas_no_tanque} de {c.voltas_faltando} voltas</b> : medindo}</div>
+          {c.sobra_voltas != null && (
+            <div className="ov-line">
+              <span className="muted">{c.sobra_voltas < 0 ? "Falta" : "Sobra"}</span>
+              <b className={`ov-${c.estado}`}>{Math.abs(c.sobra_voltas).toFixed(1)} volta</b>
+            </div>
+          )}
+          {c.estado === "falta" && c.alvo_por_volta != null && (
+            <div className="ov-line"><span className="muted">Meta de consumo</span><b className="ov-falta">{c.alvo_por_volta.toFixed(2)} kg/volta</b></div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+// Aviso que aparece em qualquer página quando o combustível não fecha a corrida.
+function AlertaCombustivel({ eng }: { eng: Engenheiro }) {
+  const c = eng.combustivel;
+  if (!c || (c.estado !== "falta" && c.estado !== "apertado") || c.sobra_voltas == null) return null;
+  const falta = c.estado === "falta";
+  return (
+    <div className="ov-toast" style={{ background: falta ? "var(--fail)" : "#ffcc00", marginTop: 0, marginBottom: 8 }}>
+      {falta
+        ? `Combustível: falta ${Math.abs(c.sobra_voltas).toFixed(1)} volta. Economize até ${c.alvo_por_volta?.toFixed(2)} kg/volta`
+        : `Combustível apertado: sobra ${c.sobra_voltas.toFixed(1)} volta`}
     </div>
   );
 }

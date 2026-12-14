@@ -155,6 +155,63 @@ export interface Settings {
   aceitar_circuito_teste: string;
   overlay_ativo: string;
   udp_porta: string;
+  botao_overlay: string;
+  botao_pagina: string;
+  limite_pneu: string;
+}
+
+export interface Engenheiro {
+  pneu: {
+    desgaste: number | null;
+    por_volta: number | null;
+    limite: number;
+    voltas_ate_limite: number | null;
+    volta_limite: number | null;
+    estado: "medindo" | "ok" | "atencao" | "fim";
+  };
+  combustivel: {
+    kg: number | null;
+    por_volta: number | null;
+    voltas_faltando: number;
+    voltas_no_tanque: number | null;
+    sobra_voltas: number | null;
+    alvo_por_volta: number | null;
+    estado: "medindo" | "ok" | "apertado" | "falta";
+  } | null;
+  janela_pit: { ideal: number | null; ultima: number | null } | null;
+}
+
+export interface ButtonEvents {
+  seq: number;
+  eventos: { seq: number; acao: number; funcao: string | null }[];
+  ultimo: { seq: number; acao: number; em: number } | null;
+}
+
+export interface Briefing {
+  etapa: Round | null;
+  ao_vivo?: boolean;
+  clima?: {
+    sessao: string | null;
+    previsao: { minutos: number; clima: string; chuva: number; pista_c: number; ar_c: number }[];
+    dificuldade_ia: number | null;
+  } | null;
+  historico?: {
+    ano: number;
+    quali?: { posicao: number; grid: number | null; dnf: boolean; melhor_volta_ms: number | null };
+    sprint?: { posicao: number; grid: number | null; dnf: boolean; melhor_volta_ms: number | null };
+    corrida?: { posicao: number; grid: number | null; dnf: boolean; melhor_volta_ms: number | null };
+  }[];
+  melhor_volta_ms?: number | null;
+  estrategia_anterior?: { voltas: number; stints: { pneu: string; ate_volta: number | null }[] } | null;
+  campeonato?: {
+    pos: number;
+    pontos: number;
+    frente: { piloto: string; equipe: string; pontos: number; diferenca: number } | null;
+    atras: { piloto: string; equipe: string; pontos: number; diferenca: number } | null;
+  } | null;
+  meta_posicao?: number;
+  desafios?: Challenge[];
+  palpite?: Prediction | null;
 }
 
 export interface TelemetryStatus {
@@ -189,6 +246,8 @@ export interface Overlay {
   desafios: { title: string; status: string; xp: number; ao_vivo: boolean | null }[];
   palpite: Prediction | null;
   conquistas_novas: string[];
+  engenheiro: Engenheiro | null;
+  pagina: "corrida" | "estrategia";
 }
 
 // ---------------------------------------------------------------- util

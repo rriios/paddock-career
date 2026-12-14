@@ -17,6 +17,15 @@ desktop para Windows (Tauri) com o **Race Control** embutido.
   (pole, pódio, volta rápida), **recordes** e **21 conquistas**.
 - **Overlay no jogo:** painel transparente por cima do F1 25 com posição,
   gap, pneu e desafios ao vivo. Atalho `Ctrl+Shift+O`.
+- **Engenheiro no overlay:** mede desgaste de pneu e consumo de combustível a
+  cada volta e mostra em que volta o pneu chega no limite (configurável), a
+  janela de pit que o próprio jogo sugere e se o combustível fecha a corrida,
+  com aviso e meta de consumo quando não fecha.
+- **Botões do volante:** mapeie no jogo um botão como "UDP Action" (1 a 12) e
+  use para mostrar/esconder o overlay e trocar a página dele, sem teclado.
+- **Briefing da etapa:** previsão do tempo (com o jogo na pista), meta da
+  equipe, seu histórico e melhor volta na pista, última estratégia usada ali,
+  quem está logo à frente e atrás no campeonato, desafios e palpite.
 - **Saves exportáveis** em `.json` (levam junto a telemetria das sessões).
 - **Configura a telemetria do jogo** sozinho (arquivo de config do F1 25,
   com backup).

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { AppCtx } from "../App";
-import { API, get, post, put, type Settings, type TelemetryStatus } from "../lib/api";
+import { API, get, post, put, type ButtonEvents, type Settings, type TelemetryStatus } from "../lib/api";
 import { native } from "../lib/native";
 import { useAutoFocus } from "../lib/nav";
 
@@ -10,6 +10,7 @@ export default function SettingsPage({ ctx }: { ctx: AppCtx }) {
   const [msg, setMsg] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [pasta, setPasta] = useState<string | null>(null);
+  const [ultimoBotao, setUltimoBotao] = useState<number | null>(null);
   useAutoFocus(!!s);
 
   const carregar = async () => {
@@ -20,6 +21,16 @@ export default function SettingsPage({ ctx }: { ctx: AppCtx }) {
     carregar();
     native.dataDir().then(setPasta);
   }, [ctx.gameRunning]);
+
+  // mostra o último botão UDP Action que chegou, pra testar o mapeamento
+  useEffect(() => {
+    const t = setInterval(() => {
+      get<ButtonEvents>("/api/system/buttons?since=0")
+        .then((r) => setUltimoBotao(r.ultimo?.acao ?? null))
+        .catch(() => {});
+    }, 700);
+    return () => clearInterval(t);
+  }, []);
 
   const salvar = async (patch: Partial<Settings>) => {
     const novo = await put<Settings>("/api/system/settings", patch);
@@ -98,7 +109,7 @@ export default function SettingsPage({ ctx }: { ctx: AppCtx }) {
         <div className="panel">
           <h2 className="section" style={{ marginTop: 0 }}>Overlay no jogo</h2>
           <p className="muted" style={{ lineHeight: 1.6 }}>
-            Painel transparente por cima do F1 25 com posição, desafios da etapa e conquistas. Aparece sozinho
+            Painel transparente por cima do F1 25 com posição, pneu, combustível, desafios da etapa e conquistas. Aparece sozinho
             quando o jogo abre. Atalho: <span className="key">Ctrl+Shift+O</span>. Use o jogo em{" "}
             <b>tela cheia sem borda</b>: em tela cheia exclusiva o Windows não deixa nada por cima.
           </p>
@@ -108,6 +119,58 @@ export default function SettingsPage({ ctx }: { ctx: AppCtx }) {
             </button>
             <button className="btn" data-nav onClick={() => native.toggleOverlay()}>Mostrar/esconder agora</button>
           </div>
+
+          <h2 className="section">Botões do volante</h2>
+          <p className="muted" style={{ lineHeight: 1.6 }}>
+            No F1 25, em Controles, mapeie um botão do volante ou do controle como <b>UDP Action</b> (de 1 a 12). O
+            jogo avisa o Paddock pela telemetria quando você aperta, sem precisar do teclado.
+          </p>
+          <div className="grid-2">
+            {([
+              ["botao_overlay", "Mostrar/esconder overlay"],
+              ["botao_pagina", "Trocar página do overlay"],
+            ] as const).map(([k, label]) => (
+              <div className="field" key={k}>
+                <label>{label}</label>
+                <select className="input" data-nav value={s[k]} onChange={(e) => salvar({ [k]: e.target.value })}>
+                  <option value="0">Desligado</option>
+                  {Array.from({ length: 12 }, (_, i) => i + 1).map((n) => (
+                    <option key={n} value={String(n)}>UDP Action {n}</option>
+                  ))}
+                </select>
+              </div>
+            ))}
+          </div>
+          <p className="muted" style={{ fontSize: 12 }}>
+            Último botão recebido: {ultimoBotao ? <b>UDP Action {ultimoBotao}</b> : "nenhum ainda (aperte com o jogo aberto)"}
+          </p>
+
+          <h2 className="section">Engenheiro</h2>
+          <div className="field">
+            <label>Desgaste em que o pneu acaba (%)</label>
+            <input
+              className="input"
+              data-nav
+              type="number"
+              min={30}
+              max={100}
+              value={s.limite_pneu}
+              onChange={(e) => setS({ ...s, limite_pneu: e.target.value })}
+              onBlur={async () => {
+                setErro(null);
+                try {
+                  await salvar({ limite_pneu: s.limite_pneu });
+                } catch (e) {
+                  setErro((e as Error).message);
+                  carregar();
+                }
+              }}
+            />
+          </div>
+          <p className="muted" style={{ fontSize: 12 }}>
+            O overlay mede o desgaste e o consumo a cada volta e avisa em que volta o pneu chega nesse limite e se o
+            combustível fecha a corrida.
+          </p>
 
           <h2 className="section">Race Control</h2>
           <p className="muted">O painel completo do Race Control (boletim, mapa ao vivo, coletiva, modo TV) continua disponível.</p>

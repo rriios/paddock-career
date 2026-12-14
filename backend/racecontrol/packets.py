@@ -59,6 +59,10 @@ _OFF_NUM_FORECASTS = 126
 _OFF_FORECASTS = 127
 _FORECAST_FMT = "<BBBbbbbB"
 FORECAST_SIZE = struct.calcsize(_FORECAST_FMT)  # 8
+# depois das 64 amostras de previsao: forecastAccuracy, aiDifficulty, tres
+# uint32 de link de save e entao a janela de pit que o jogo sugere ao jogador
+_OFF_AI_DIFFICULTY = _OFF_FORECASTS + 64 * FORECAST_SIZE + 1   # 640
+_OFF_PIT_WINDOW = _OFF_AI_DIFFICULTY + 1 + 12                  # 653
 
 
 @dataclass
@@ -81,10 +85,20 @@ class SessionInfo:
     track_id: int
     formula: int
     forecasts: list = field(default_factory=list)
+    ai_difficulty: int = 0
+    pit_ideal_lap: int = 0       # 0 = o jogo nao informou
+    pit_latest_lap: int = 0
+    pit_rejoin_pos: int = 0
 
 
 def parse_session(data: bytes) -> SessionInfo:
     info = SessionInfo(*struct.unpack_from(_SESSION_FMT, data, HEADER_SIZE))
+
+    if len(data) >= HEADER_SIZE + _OFF_PIT_WINDOW + 3:
+        info.ai_difficulty = data[HEADER_SIZE + _OFF_AI_DIFFICULTY]
+        (info.pit_ideal_lap, info.pit_latest_lap,
+         info.pit_rejoin_pos) = struct.unpack_from("<BBB", data,
+                                                   HEADER_SIZE + _OFF_PIT_WINDOW)
 
     # a previsao fica bem depois das marshal zones; pacote curto = ignora
     base = HEADER_SIZE + _OFF_NUM_FORECASTS
@@ -157,6 +171,7 @@ class LapData:
     vehicle_idx: int
     last_lap_ms: int
     current_lap_ms: int
+    lap_distance: float          # metros desde a linha (negativo antes dela)
     delta_front_ms: int
     delta_leader_ms: int
     car_position: int
@@ -180,6 +195,7 @@ def parse_lap_data(data: bytes) -> list[LapData]:
             vehicle_idx=idx,
             last_lap_ms=f[0],
             current_lap_ms=f[1],
+            lap_distance=f[10],
             # gap vem partido em minutos + milissegundos, junta os dois
             delta_front_ms=f[6] + f[7] * 60_000,
             delta_leader_ms=f[8] + f[9] * 60_000,
@@ -210,7 +226,8 @@ ERS_MAX_JOULES = 4_000_000.0  # capacidade da bateria do F1 25, em joules
 @dataclass
 class CarStatus:
     vehicle_idx: int
-    fuel_remaining_laps: float
+    fuel_in_tank: float           # kg
+    fuel_remaining_laps: float    # valor do MFD do jogo
     drs_allowed: bool
     visual_tyre: int
     tyre_age_laps: int
@@ -229,6 +246,7 @@ def parse_car_status(data: bytes) -> list[CarStatus]:
         f = struct.unpack_from(_CARSTATUS_FMT, data, offset)
         out.append(CarStatus(
             vehicle_idx=idx,
+            fuel_in_tank=f[5],
             fuel_remaining_laps=f[7],
             drs_allowed=bool(f[11]),
             visual_tyre=f[14],
@@ -410,8 +428,20 @@ def parse_event(data: bytes) -> tuple[str, dict]:
         d["sc_type"], d["event_type"] = struct.unpack_from("<BB", data, off)
     elif code == "COLL":
         d["vehicle1_idx"], d["vehicle2_idx"] = struct.unpack_from("<BB", data, off)
+    elif code == "BUTN":
+        d["buttons"] = struct.unpack_from("<I", data, off)[0]
 
     return code, d
+
+
+# ------------------------------------------------------------ Botoes
+
+UDP_ACTION_BASE = 0x00100000   # "UDP Action 1"; a 12 e 0x80000000
+
+
+def udp_actions(buttons: int) -> set[int]:
+    """Quais "UDP Action" (1 a 12) estao apertadas no bitmask do evento BUTN."""
+    return {n for n in range(1, 13) if buttons & (UDP_ACTION_BASE << (n - 1))}
 
 
 # ----------------------------------------------------------- Car Damage

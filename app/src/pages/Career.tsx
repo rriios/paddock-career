@@ -6,6 +6,7 @@ import {
   put,
   lapTime,
   type Achievement,
+  type Briefing,
   type Challenge,
   type Prediction,
   type Records,
@@ -16,6 +17,7 @@ import { useAutoFocus } from "../lib/nav";
 
 const TABS = [
   ["visao", "Visão geral"],
+  ["briefing", "Briefing"],
   ["calendario", "Calendário"],
   ["campeonato", "Campeonato"],
   ["desafios", "Desafios"],
@@ -65,6 +67,7 @@ export default function CareerPage({ ctx, tab: tabInicial }: { ctx: AppCtx; tab?
       </div>
 
       {tab === "visao" && <Visao ctx={ctx} />}
+      {tab === "briefing" && <BriefingTab ctx={ctx} />}
       {tab === "calendario" && <Calendario ctx={ctx} />}
       {tab === "campeonato" && <Campeonato ctx={ctx} />}
       {tab === "desafios" && <Desafios ctx={ctx} />}
@@ -244,6 +247,141 @@ function MiniTabela({ tabela, completa }: { tabela: Standings | null; completa?:
         ))}
       </tbody>
     </table>
+  );
+}
+
+// ---------------------------------------------------------------- briefing
+
+function fmtPos(r?: { posicao: number; dnf: boolean }) {
+  if (!r) return "-";
+  return r.dnf ? "DNF" : `P${r.posicao}`;
+}
+
+function BriefingTab({ ctx }: { ctx: AppCtx }) {
+  const c = ctx.active!;
+  const [b, setB] = useState<Briefing | null>(null);
+  useEffect(() => {
+    let vivo = true;
+    const carregar = () =>
+      get<Briefing>(`/api/careers/${c.id}/briefing`).then((d) => vivo && setB(d)).catch(() => {});
+    carregar();
+    // a previsão do tempo só chega com o jogo na pista: atualiza enquanto a aba estiver aberta
+    const t = setInterval(carregar, 5000);
+    return () => {
+      vivo = false;
+      clearInterval(t);
+    };
+  }, [c.id, c.updated_at]);
+
+  if (!b) return null;
+  if (!b.etapa) return <p className="muted">Temporada encerrada. O briefing volta na próxima etapa.</p>;
+  const camp = b.campeonato;
+
+  return (
+    <div className="grid-2" style={{ gridTemplateColumns: "1.2fr 1fr" }}>
+      <div>
+        <div className="panel">
+          <div className="eyebrow">Etapa {b.etapa.round} · briefing</div>
+          <h2 className="display" style={{ fontSize: 48, margin: "6px 0" }}>{b.etapa.gp_name}</h2>
+          {b.etapa.has_sprint ? <span className="tag sprint">fim de semana com sprint</span> : null}
+          <div className="stat-cards" style={{ marginTop: 14 }}>
+            <div className="stat-card"><b>P{b.meta_posicao}</b><span>Meta da equipe</span></div>
+            <div className="stat-card"><b>{lapTime(b.melhor_volta_ms)}</b><span>Sua melhor volta aqui</span></div>
+            {b.clima?.dificuldade_ia ? (
+              <div className="stat-card"><b>{b.clima.dificuldade_ia}</b><span>Dificuldade da IA</span></div>
+            ) : null}
+          </div>
+        </div>
+
+        <h2 className="section">Previsão do tempo</h2>
+        {b.clima?.previsao.length ? (
+          <table className="tbl">
+            <thead><tr><th>Em</th><th>Clima</th><th>Chuva</th><th>Pista</th><th>Ar</th></tr></thead>
+            <tbody>
+              {b.clima.previsao.map((f) => (
+                <tr key={f.minutos}>
+                  <td className="num">{f.minutos ? `+${f.minutos} min` : "agora"}</td>
+                  <td>{f.clima}</td>
+                  <td className="num">{f.chuva}%</td>
+                  <td className="num">{f.pista_c}°C</td>
+                  <td className="num">{f.ar_c}°C</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <p className="muted">
+            O jogo só manda a previsão quando você entra numa sessão dessa pista. Abra o treino ou a quali e ela
+            aparece aqui sozinha.
+          </p>
+        )}
+
+        <h2 className="section">Desafios da etapa</h2>
+        {b.desafios?.map((d) => <ChallengeRow key={d.id} d={d} />)}
+      </div>
+
+      <div>
+        <div className="panel">
+          <h2 className="section" style={{ marginTop: 0 }}>Campeonato</h2>
+          {camp ? (
+            <table className="tbl">
+              <tbody>
+                {camp.frente && (
+                  <tr><td className="muted">À frente</td><td>{camp.frente.piloto}</td><td className="num">+{camp.frente.diferenca} pts</td></tr>
+                )}
+                <tr className="me"><td className="num">P{camp.pos}</td><td>Você</td><td className="num">{camp.pontos} pts</td></tr>
+                {camp.atras && (
+                  <tr><td className="muted">Atrás</td><td>{camp.atras.piloto}</td><td className="num">{camp.atras.diferenca} pts</td></tr>
+                )}
+              </tbody>
+            </table>
+          ) : (
+            <p className="muted">A tabela aparece depois da primeira corrida com telemetria.</p>
+          )}
+
+          <h2 className="section">Seu histórico aqui</h2>
+          {b.historico?.length ? (
+            <table className="tbl">
+              <thead><tr><th>Ano</th><th>Quali</th><th>Sprint</th><th>Corrida</th></tr></thead>
+              <tbody>
+                {b.historico.map((h) => (
+                  <tr key={h.ano}>
+                    <td className="num">{h.ano}</td>
+                    <td>{fmtPos(h.quali)}</td>
+                    <td>{fmtPos(h.sprint)}</td>
+                    <td>{fmtPos(h.corrida)}{h.corrida?.grid ? <span className="muted"> de P{h.corrida.grid}</span> : null}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <p className="muted">Primeira vez nessa pista na carreira.</p>
+          )}
+
+          {b.estrategia_anterior && (
+            <>
+              <h2 className="section">Sua última estratégia aqui</h2>
+              <p>
+                {b.estrategia_anterior.stints
+                  .map((s) => `${s.pneu}${s.ate_volta ? ` até a volta ${s.ate_volta}` : ""}`)
+                  .join(" → ")}
+                <span className="muted"> ({b.estrategia_anterior.voltas} voltas)</span>
+              </p>
+            </>
+          )}
+
+          <h2 className="section">Seu palpite</h2>
+          {b.palpite?.p1 ? (
+            <p>
+              Pódio: {[b.palpite.p1, b.palpite.p2, b.palpite.p3].filter(Boolean).join(", ")}
+              {b.palpite.pole && <><br />Pole: {b.palpite.pole}</>}
+            </p>
+          ) : (
+            <p className="muted">Sem palpite ainda. Faça na aba Palpites antes da quali.</p>
+          )}
+        </div>
+      </div>
+    </div>
   );
 }
 

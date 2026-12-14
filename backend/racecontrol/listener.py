@@ -14,7 +14,7 @@ import sys
 import time
 
 from . import appendix as ap
-from . import db, narrator, packets
+from . import buttons, db, engineer, narrator, packets
 
 DEFAULT_PORT = 20777
 LIVE_INTERVAL = 1.0   # segundos entre gravacoes do estado ao vivo
@@ -60,6 +60,14 @@ class Session:
         self.header_written = False
         self.results_written = False
         self.last_live_write = 0.0
+        # engenheiro do jogador
+        self.engineer = engineer.Engineer()
+        self.fuel_kg: dict[int, float] = {}   # idx -> kg no tanque
+        self.lap_distance: float = 0.0        # metros andados na volta (jogador)
+        self.pit_ideal_lap = 0
+        self.pit_latest_lap = 0
+        self.ai_difficulty = 0
+        self.buttons = 0                      # ultimo bitmask do evento BUTN
 
 
 def _driver_display_name(p: packets.Participant) -> str:
@@ -145,6 +153,9 @@ def _handle(conn, session: Session, season_id: int, h, data: bytes, verbose: boo
         session.label = ap.SESSION_TYPES.get(s.session_type, "Sessao")
         session.total_laps = s.total_laps
         session.session_type = s.session_type
+        session.pit_ideal_lap = s.pit_ideal_lap
+        session.pit_latest_lap = s.pit_latest_lap
+        session.ai_difficulty = s.ai_difficulty
         db.upsert_session(conn, session.uid, season_id, s.track_id,
                           session.track, s.session_type, session.label,
                           s.total_laps, s.weather)
@@ -172,7 +183,12 @@ def _handle(conn, session: Session, season_id: int, h, data: bytes, verbose: boo
     elif pid == packets.PKT_LAP_DATA:
         session.lap_data = packets.parse_lap_data(data)
         session.player_idx = h.player_car_index
-        session.current_lap = session.lap_data[h.player_car_index].current_lap
+        eu = session.lap_data[h.player_car_index]
+        volta_anterior = session.current_lap
+        session.current_lap = eu.current_lap
+        session.lap_distance = eu.lap_distance
+        if volta_anterior and eu.current_lap and eu.current_lap != volta_anterior:
+            _fim_de_volta(session, eu.current_lap - 1)
         for ld in session.lap_data:
             if ld.last_lap_ms and ld.result_status not in (0, 1):
                 atual = session.best_lap.get(ld.vehicle_idx)
@@ -183,6 +199,7 @@ def _handle(conn, session: Session, season_id: int, h, data: bytes, verbose: boo
     elif pid == packets.PKT_CAR_STATUS:
         for cs in packets.parse_car_status(data):
             session.tyres[cs.vehicle_idx] = (cs.visual_tyre, cs.tyre_age_laps)
+            session.fuel_kg[cs.vehicle_idx] = cs.fuel_in_tank
             session.status[cs.vehicle_idx] = {
                 "combustivel_voltas": round(cs.fuel_remaining_laps, 1),
                 "bateria_pct": round(cs.ers_pct),
@@ -224,6 +241,9 @@ def _handle(conn, session: Session, season_id: int, h, data: bytes, verbose: boo
 
     elif pid == packets.PKT_EVENT:
         code, details = packets.parse_event(data)
+        if code == "BUTN":
+            _botoes(session, details.get("buttons", 0))
+            return
         if code == "SCAR":
             session.safety_car = details.get("sc_type", 0) \
                 if details.get("event_type") == 0 else 0
@@ -300,6 +320,42 @@ def _handle(conn, session: Session, season_id: int, h, data: bytes, verbose: boo
                 print(f"  Resultado final gravado ({len(rows)} carros)")
 
 
+def _botoes(session: Session, estado: int):
+    """Registra as UDP Actions que acabaram de ser apertadas (borda de subida)."""
+    novas = packets.udp_actions(estado) - packets.udp_actions(session.buttons)
+    session.buttons = estado
+    for acao in sorted(novas):
+        buttons.registrar(acao)
+
+
+def _fim_de_volta(session: Session, volta: int):
+    """Jogador cruzou a linha: anota desgaste e combustivel dessa volta."""
+    idx = session.player_idx
+    dano = session.damage.get(idx, {})
+    composto, idade = session.tyres.get(idx, (None, None))
+    session.engineer.fim_de_volta(
+        volta, dano.get("pneu_max_real"), session.fuel_kg.get(idx),
+        composto, idade)
+
+
+def _engenheiro(session: Session) -> dict:
+    idx = session.player_idx
+    dano = session.damage.get(idx, {})
+    progresso = (session.lap_distance / session.track_length
+                 if session.track_length and session.lap_distance > 0 else 0.0)
+    return session.engineer.snapshot(
+        volta_atual=session.current_lap,
+        total_voltas=session.total_laps,
+        progresso_volta=progresso,
+        desgaste_agora=dano.get("pneu_max_real"),
+        combustivel_agora=session.fuel_kg.get(idx),
+        mfd_voltas=session.status.get(idx, {}).get("combustivel_voltas"),
+        pit_ideal=session.pit_ideal_lap,
+        pit_limite=session.pit_latest_lap,
+        corrida=ap.categoria(session.session_type) in ("corrida", "sprint"),
+    )
+
+
 def _handle_damage(conn, session: Session, h, data: bytes, verbose: bool):
     """Guarda o dano de cada carro e publica quando cruza um limiar."""
     for d in packets.parse_car_damage(data):
@@ -312,6 +368,7 @@ def _handle_damage(conn, session: Session, h, data: bytes, verbose: bool):
             "floor": d.floor, "diffuser": d.diffuser, "sidepod": d.sidepod,
             "gearbox": d.gearbox, "engine": d.engine,
             "pneu_max": round(max(d.tyre_wear)),
+            "pneu_max_real": max(d.tyre_wear),
             "drs_fault": d.drs_fault, "ers_fault": d.ers_fault,
         }
         session.damage[idx] = estado
@@ -490,6 +547,8 @@ def _maybe_write_live(conn, session: Session):
         "clima_atual": session.weather,
         "previsao": session.forecasts,
         "evento_voz": session.evento_voz,
+        "dificuldade_ia": session.ai_difficulty,
+        "engenheiro": _engenheiro(session),
         "torre": torre,
         "mapa": mapa,
     })

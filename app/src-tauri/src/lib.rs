@@ -4,6 +4,8 @@
 //! - Janela de overlay transparente, sempre no topo, que nao recebe clique.
 //! - Detecta o F1 25 aberto e mostra/esconde o overlay sozinho.
 //! - Atalho global Ctrl+Shift+O pra alternar o overlay dentro do jogo.
+//! - Botao do volante mapeado como "UDP Action" tambem alterna o overlay
+//!   (o backend recebe o evento do jogo; aqui so consulta e executa).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -156,6 +158,56 @@ fn watch_game(app: AppHandle) {
     });
 }
 
+// ---------------------------------------------------------------- botoes do volante
+
+/// GET simples na API local. Sem dependencia nova: e localhost, HTTP/1.0.
+fn api_get(path: &str) -> Option<serde_json::Value> {
+    use std::io::{Read, Write};
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], API_PORT));
+    let mut s = std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(300)).ok()?;
+    s.set_read_timeout(Some(Duration::from_millis(800))).ok()?;
+    write!(s, "GET {path} HTTP/1.0\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n").ok()?;
+    let mut buf = Vec::new();
+    s.read_to_end(&mut buf).ok()?;
+    let txt = String::from_utf8_lossy(&buf);
+    let (cabecalho, corpo) = txt.split_once("\r\n\r\n")?;
+    if !cabecalho.starts_with("HTTP/1.1 200") && !cabecalho.starts_with("HTTP/1.0 200") {
+        return None;
+    }
+    serde_json::from_str(corpo).ok()
+}
+
+/// Consulta os botoes UDP Action a cada 150 ms e executa os que sao do lado
+/// nativo (mostrar/esconder overlay). A troca de pagina o proprio overlay le.
+fn watch_buttons(app: AppHandle) {
+    std::thread::spawn(move || {
+        let mut visto: Option<u64> = None;
+        loop {
+            std::thread::sleep(Duration::from_millis(150));
+            let since = visto.unwrap_or(0);
+            let Some(r) = api_get(&format!("/api/system/buttons?since={since}")) else {
+                continue;
+            };
+            let seq = r["seq"].as_u64().unwrap_or(0);
+            match visto {
+                // primeira resposta: ignora o que foi apertado antes do app abrir
+                None => {}
+                // backend reiniciou e a contagem voltou pro zero
+                Some(v) if seq < v => {}
+                Some(_) => {
+                    let eventos = r["eventos"].as_array().cloned().unwrap_or_default();
+                    for e in eventos {
+                        if e["funcao"].as_str() == Some("overlay") {
+                            toggle_overlay(app.clone());
+                        }
+                    }
+                }
+            }
+            visto = Some(seq);
+        }
+    });
+}
+
 // ---------------------------------------------------------------- comandos
 
 #[tauri::command]
@@ -291,7 +343,8 @@ pub fn run() {
             if let Err(e) = handle.global_shortcut().register(atalho) {
                 eprintln!("atalho do overlay indisponivel: {e}");
             }
-            watch_game(handle);
+            watch_game(handle.clone());
+            watch_buttons(handle);
             Ok(())
         })
         .build(tauri::generate_context!())

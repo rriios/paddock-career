@@ -8,7 +8,7 @@ import threading
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from . import career, career_data, system
+from . import buttons, career, career_data, system
 
 router = APIRouter(prefix="/api")
 
@@ -204,14 +204,23 @@ def sync():
 
 # ------------------------------------------------------------ overlay
 
+def _live() -> dict:
+    row = _c().execute("SELECT payload, updated_at FROM live WHERE id = 1").fetchone()
+    if not row:
+        return {"ativo": False}
+    live = json.loads(row["payload"])
+    live["ativo"] = True
+    return live
+
+
 @router.get("/career/overlay")
 def overlay():
-    row = _c().execute("SELECT payload, updated_at FROM live WHERE id = 1").fetchone()
-    live = {"ativo": False}
-    if row:
-        live = json.loads(row["payload"])
-        live["ativo"] = True
-    return _erro(career.overlay, _c(), live)
+    return _erro(career.overlay, _c(), _live())
+
+
+@router.get("/careers/{cid}/briefing")
+def briefing(cid: int):
+    return _erro(career.briefing, _c(), cid, _live())
 
 
 # ------------------------------------------------------------ sistema
@@ -240,6 +249,19 @@ def telemetry_configure():
         return system.configure_telemetry(porta)
     except system.TelemetryConfigError as e:
         raise HTTPException(409, str(e))
+
+
+@router.get("/system/buttons")
+def buttons_since(since: int = 0):
+    """Botoes UDP Action apertados depois de `since`, com a funcao de cada um.
+
+    O app nativo consulta isso pra mostrar/esconder o overlay pelo volante.
+    """
+    seq, eventos = buttons.desde(since)
+    with _lock:
+        for e in eventos:
+            e["funcao"] = career.funcao_do_botao(_c(), e["acao"])
+    return {"seq": seq, "eventos": eventos, "ultimo": buttons.ultimo()}
 
 
 @router.get("/health")

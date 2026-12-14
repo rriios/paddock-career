@@ -24,7 +24,9 @@ import sqlite3
 import time
 
 from . import appendix as ap
+from . import buttons
 from . import career_data as cd
+from . import engineer
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS careers (
@@ -135,7 +137,29 @@ DEFAULT_SETTINGS = {
     "aceitar_circuito_teste": "0",   # liga o simulador a etapa atual
     "overlay_ativo": "1",
     "udp_porta": "20777",
+    # botoes "UDP Action" do volante (1 a 12; 0 = desligado)
+    "botao_overlay": "1",       # mostra/esconde o overlay
+    "botao_pagina": "2",        # troca a pagina do overlay
+    "limite_pneu": "70",        # % de desgaste em que o pneu e dado como no fim
 }
+
+OVERLAY_PAGINAS = ("corrida", "estrategia")
+
+
+def _int_setting(conn, chave: str, padrao: int) -> int:
+    try:
+        return int(get_settings(conn)[chave])
+    except (TypeError, ValueError):
+        return padrao
+
+
+def funcao_do_botao(conn, acao: int) -> str | None:
+    """Qual funcao do Paddock a UDP Action `acao` dispara (ou None)."""
+    s = get_settings(conn)
+    for funcao in ("overlay", "pagina"):
+        if str(acao) == s.get(f"botao_{funcao}"):
+            return funcao
+    return None
 
 
 def get_settings(conn) -> dict:
@@ -149,6 +173,10 @@ def set_settings(conn, values: dict):
     for k, v in values.items():
         if k not in DEFAULT_SETTINGS:
             raise ValueError(f"configuração desconhecida: {k}")
+        if k.startswith("botao_") and str(v) not in {str(n) for n in range(13)}:
+            raise ValueError("botão precisa ser de 0 (desligado) a 12")
+        if k == "limite_pneu" and not (str(v).isdigit() and 30 <= int(v) <= 100):
+            raise ValueError("limite do pneu precisa ser de 30 a 100%")
         conn.execute("INSERT INTO paddock_settings (key, value) VALUES (?, ?) "
                      "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                      (k, str(v)))
@@ -1053,4 +1081,131 @@ def overlay(conn, live: dict) -> dict:
         if rnd else [],
         "palpite": prediction(conn, cid, c["current_round"]),
         "conquistas_novas": [nomes.get(r["code"], r["code"]) for r in recentes],
+        "engenheiro": _engenheiro_overlay(conn, live),
+        "pagina": _pagina_overlay(conn),
+    }
+
+
+def _pagina_overlay(conn) -> str:
+    acao = _int_setting(conn, "botao_pagina", 0)
+    n = buttons.contagem(acao) if acao else 0
+    return OVERLAY_PAGINAS[n % len(OVERLAY_PAGINAS)]
+
+
+def _engenheiro_overlay(conn, live: dict) -> dict | None:
+    eng = live.get("engenheiro") if live.get("ativo") else None
+    if not eng:
+        return None
+    # o limite do pneu e configuravel: refaz a previsao com o valor do usuario
+    limite = _int_setting(conn, "limite_pneu", engineer.LIMITE_PNEU_PADRAO)
+    return {**eng, "pneu": engineer.prever_pneu(eng.get("pneu") or {}, limite)}
+
+
+# ------------------------------------------------------------ briefing
+
+def _linhagem(conn, cid: int) -> list[int]:
+    """Esta carreira e as temporadas anteriores dela."""
+    out, atual = [], cid
+    while atual and atual not in out:
+        out.append(atual)
+        c = _one(conn, "SELECT parent_id FROM careers WHERE id = ?", (atual,))
+        atual = c and c["parent_id"]
+    return out
+
+
+def briefing(conn, cid: int, live: dict) -> dict:
+    """Tudo que importa antes de ir pra pista na etapa atual."""
+    c = _one(conn, "SELECT * FROM careers WHERE id = ?", (cid,))
+    if not c:
+        raise KeyError("carreira não existe")
+    rnd = _one(conn, "SELECT * FROM career_rounds WHERE career_id = ? AND round = ?",
+               (cid, c["current_round"]))
+    if not rnd or c["finished"]:
+        return {"etapa": None}
+    track_id = rnd["track_id"]
+
+    # clima: so existe quando o jogo esta numa sessao dessa pista
+    aceitar_teste = get_settings(conn)["aceitar_circuito_teste"] == "1"
+    ao_vivo = bool(live.get("ativo")) and live.get("track_id") is not None \
+        and _pista_bate(rnd, live["track_id"], aceitar_teste)
+    clima = None
+    if ao_vivo:
+        clima = {"sessao": live.get("sessao"), "previsao": live.get("previsao") or [],
+                 "dificuldade_ia": live.get("dificuldade_ia") or None}
+
+    # historico do jogador nessa pista, nas temporadas desta carreira
+    historico = []
+    if track_id is not None:
+        ids = _linhagem(conn, cid)
+        marcas = ",".join("?" * len(ids))
+        linhas = _rows(conn, f"""
+            SELECT ca.season_year AS ano, cr.kind, cr.position, cr.grid, cr.dnf,
+                   cr.best_lap_ms, cr.round
+            FROM career_results cr
+            JOIN career_rounds r ON r.career_id = cr.career_id AND r.round = cr.round
+            JOIN careers ca ON ca.id = cr.career_id
+            WHERE cr.career_id IN ({marcas}) AND r.track_id = ?
+            ORDER BY ca.season_year""", (*ids, track_id))
+        por_ano: dict[int, dict] = {}
+        for l in linhas:
+            por_ano.setdefault(l["ano"], {"ano": l["ano"]})[l["kind"]] = {
+                "posicao": l["position"], "grid": l["grid"], "dnf": bool(l["dnf"]),
+                "melhor_volta_ms": l["best_lap_ms"]}
+        historico = list(por_ano.values())
+
+    # melhor volta valida sua nessa pista em qualquer sessao gravada
+    melhor_volta = None
+    estrategia_anterior = None
+    if track_id is not None:
+        v = _one(conn, """
+            SELECT MIN(l.lap_time_ms) AS ms FROM laps l
+            JOIN sessions s ON s.session_uid = l.session_uid
+            WHERE s.track_id = ? AND l.vehicle_idx = s.player_idx
+              AND l.valid = 1 AND l.lap_time_ms > 0""", (track_id,))
+        melhor_volta = v and v["ms"]
+
+        # pneus que voce usou na ultima corrida completa nessa pista
+        ultima = _one(conn, """
+            SELECT s.session_uid, s.player_idx, s.total_laps, s.started_at
+            FROM sessions s
+            WHERE s.track_id = ? AND s.categoria = 'corrida'
+              AND s.finished_at IS NOT NULL AND s.player_idx IS NOT NULL
+              AND EXISTS (SELECT 1 FROM stints st WHERE st.session_uid = s.session_uid
+                          AND st.vehicle_idx = s.player_idx)
+            ORDER BY s.started_at DESC LIMIT 1""", (track_id,))
+        if ultima:
+            stints = _rows(conn, """SELECT stint_num, end_lap, visual_tyre FROM stints
+                                    WHERE session_uid = ? AND vehicle_idx = ?
+                                    ORDER BY stint_num""",
+                           (ultima["session_uid"], ultima["player_idx"]))
+            estrategia_anterior = {
+                "voltas": ultima["total_laps"],
+                "stints": [{"pneu": ap.TYRE_VISUAL.get(st["visual_tyre"], "-"),
+                            "ate_volta": None if st["end_lap"] in (None, 255)
+                            else st["end_lap"]} for st in stints]}
+
+    # campeonato: quem esta logo a frente e logo atras
+    tabela = standings(conn, cid)["pilotos"]
+    eu = next((p for p in tabela if p.get("jogador")), None)
+    campeonato = None
+    if eu:
+        i = tabela.index(eu)
+        viz = lambda p: p and {"piloto": p["piloto"], "equipe": p["equipe"],
+                               "pontos": p["pontos"],
+                               "diferenca": p["pontos"] - eu["pontos"]}
+        campeonato = {"pos": eu["pos"], "pontos": eu["pontos"],
+                      "frente": viz(tabela[i - 1] if i > 0 else None),
+                      "atras": viz(tabela[i + 1] if i + 1 < len(tabela) else None)}
+
+    return {
+        "etapa": rnd,
+        "ao_vivo": ao_vivo,
+        "clima": clima,
+        "historico": historico,
+        "melhor_volta_ms": melhor_volta,
+        "estrategia_anterior": estrategia_anterior,
+        "campeonato": campeonato,
+        "meta_posicao": _meta_posicao(conn, cid),
+        "desafios": challenges(conn, cid, c["current_round"]),
+        "palpite": prediction(conn, cid, c["current_round"]),
     }
