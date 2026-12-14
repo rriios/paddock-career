@@ -67,6 +67,7 @@ class Session:
         self.pit_ideal_lap = 0
         self.pit_latest_lap = 0
         self.ai_difficulty = 0
+        self.saved_ai_difficulty: int | None = None
         self.buttons = 0                      # ultimo bitmask do evento BUTN
 
 
@@ -159,6 +160,9 @@ def _handle(conn, session: Session, season_id: int, h, data: bytes, verbose: boo
         db.upsert_session(conn, session.uid, season_id, s.track_id,
                           session.track, s.session_type, session.label,
                           s.total_laps, s.weather)
+        if session.saved_ai_difficulty != s.ai_difficulty:
+            db.set_ai_difficulty(conn, session.uid, s.ai_difficulty)
+            session.saved_ai_difficulty = s.ai_difficulty
         if session.saved_player_idx != h.player_car_index:
             db.set_player_idx(conn, session.uid, h.player_car_index)
             session.saved_player_idx = h.player_car_index

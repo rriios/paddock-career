@@ -213,6 +213,104 @@ export interface Briefing {
   desafios?: Challenge[];
   palpite?: Prediction | null;
   noticias?: NewsItem[];
+  rival?: Rival | null;
+  dificuldade?: Dificuldade | null;
+}
+
+// ---------------------------------------------------------------- temporada (pacote 2)
+
+export interface Rival {
+  piloto: string;
+  equipe: string;
+  desde_round: number;
+  pos: number | null;
+  pontos: number;
+  seus_pontos: number;
+  sua_pos: number | null;
+  placar: {
+    quali: { voce: number; rival: number };
+    corrida: { voce: number; rival: number };
+    etapas: { round: number; categoria: string; voce: number; rival: number; ganhou: boolean }[];
+  };
+}
+
+export interface Meta {
+  id: number;
+  code: string;
+  tipo: "principal" | "bonus";
+  titulo: string;
+  alvo: number;
+  equipe: string;
+  status: "aberta" | "cumprida" | "falhou";
+  atual: number | null;
+  no_ritmo: boolean;
+}
+
+export interface Reputacao {
+  valor: number;
+  nivel: string;
+  base: number;
+  anterior: number | null;
+  peso_temporada: number;
+  coletiva?: number;
+  detalhe: Partial<{
+    desempenho: number;
+    companheiro: number;
+    metas: number;
+    disciplina: number;
+    media_chegada: number;
+    meta_equipe: number;
+    corridas: number;
+  }>;
+}
+
+export type OfertaStatus = "aberta" | "assinada" | "recusada" | "cumprida" | "quebrada" | "expirada";
+
+export interface Oferta {
+  id: number;
+  career_id: number;
+  equipe: string;
+  tipo: "renovacao" | "proposta";
+  papel: "primeiro" | "segundo";
+  anos: number;
+  salario_mi: number;
+  para_ano: number;
+  email: string;
+  status: OfertaStatus;
+  criada_em: string;
+  decidida_em: string | null;
+}
+
+export interface TrocaEquipe {
+  id: number;
+  round: number;
+  de: string;
+  para: string;
+  desfeita: number;
+  criada_em: string;
+}
+
+export interface Dificuldade {
+  pista: string;
+  escopo: "pista" | "geral" | null;
+  sugerida: number | null;
+  atual?: number;
+  ajuste?: number;
+  ritmo_pos?: number;
+  meta?: number;
+  delta_pct?: number;
+  calibrada?: boolean;
+  sessao?: string;
+  motivo: string;
+}
+
+export interface SeasonSummary {
+  rival: Rival | null;
+  metas: Meta[];
+  reputacao: Reputacao;
+  propostas: Oferta[];
+  trocas: TrocaEquipe[];
+  dificuldade: Dificuldade | null;
 }
 
 export type NewsCategoria = "fato" | "rumor" | "futuro" | "oficial";
@@ -276,6 +374,7 @@ export interface Overlay {
   noticias_urgentes: string[];
   engenheiro: Engenheiro | null;
   pagina: "corrida" | "estrategia";
+  rival: { piloto: string; pos: number | null; diferenca_ms: number | null } | null;
 }
 
 // ---------------------------------------------------------------- util

@@ -28,6 +28,7 @@ from . import buttons
 from . import career_data as cd
 from . import engineer
 from . import news
+from . import season
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS careers (
@@ -131,6 +132,7 @@ def init(conn: sqlite3.Connection):
     conn.executescript(SCHEMA)
     conn.commit()
     news.init(conn)
+    season.init(conn)
 
 
 # ------------------------------------------------------------ configuracoes
@@ -244,6 +246,7 @@ def create(conn, driver_name: str, driver_number: int, team_id: int,
     activate(conn, cid)
     _gerar_desafios(conn, cid, 1)
     news.ao_criar(conn, cid, _meta_posicao(conn, cid))
+    season.ao_criar(conn, cid)
     return cid
 
 
@@ -258,7 +261,7 @@ def activate(conn, career_id: int):
 def delete(conn, career_id: int):
     for t in ("career_rounds", "career_sessions", "career_results",
               "career_challenges", "career_predictions", "career_achievements",
-              "career_news"):
+              "career_news", *season.TABELAS):
         conn.execute(f"DELETE FROM {t} WHERE career_id = ?", (career_id,))
     conn.execute("DELETE FROM careers WHERE id = ?", (career_id,))
     conn.commit()
@@ -655,6 +658,10 @@ ACHIEVEMENTS = [
     ("temporada_completa", "Maratonista", "Chegue ao fim da temporada"),
     ("campeao", "Campeão do mundo", "Termine a temporada na liderança"),
     ("sem_abandono", "A prova de balas", "Temporada inteira sem abandonar"),
+    ("rival_fregues", "Freguês", "Chegue à frente do seu rival em 5 corridas"),
+    ("rival_superado", "Rival superado", "Termine a temporada à frente do seu rival"),
+    ("missao_cumprida", "Missão cumprida", "Cumpra a meta principal da equipe"),
+    ("nova_casa", "Nova casa", "Troque de equipe no jogo e estreie no carro novo"),
 ]
 
 
@@ -719,6 +726,7 @@ def _conferir_conquistas(conn, career_id: int, rnd: int) -> list[str]:
         "temporada_completa": bool(c["finished"]),
         "campeao": bool(c["champion"]),
         "sem_abandono": bool(c["finished"]) and len(corridas) > 0 and st["abandonos"] == 0,
+        **_conquistas_temporada(conn, career_id, c),
     }
     novas = []
     for code, ok in cond.items():
@@ -730,6 +738,79 @@ def _conferir_conquistas(conn, career_id: int, rnd: int) -> list[str]:
                 novas.append(code)
     conn.commit()
     return novas
+
+
+def _conquistas_temporada(conn, cid: int, c: dict) -> dict:
+    """Conquistas do Pacote 2 (rival, metas, troca de equipe)."""
+    tabela = standings(conn, cid)
+    rv = season.rival(conn, cid, tabela)
+    metas = season.metas(conn, cid, tabela) if c["finished"] else []
+    principal = next((m for m in metas if m["tipo"] == "principal"), None)
+    trocou = any(not t["desfeita"] for i in _linhagem(conn, cid)
+                 for t in season.trocas(conn, i))
+    return {
+        "rival_fregues": bool(rv) and rv["placar"]["corrida"]["voce"] >= 5,
+        "rival_superado": bool(c["finished"] and rv and rv["pos"] and rv["sua_pos"]
+                               and rv["sua_pos"] < rv["pos"]),
+        "missao_cumprida": bool(principal and principal["status"] == "cumprida"),
+        "nova_casa": trocou and bool(_one(
+            conn, "SELECT 1 x FROM career_results WHERE career_id = ? AND "
+                  "kind = 'corrida'", (cid,))),
+    }
+
+
+# ------------------------------------------------------------ troca de equipe
+
+def _detectar_troca(conn, cid: int) -> list[dict]:
+    """A equipe do jogador vem do pacote Participants. Se a sessao mais recente
+    de um fim de semana da carreira mostra o jogador num carro diferente do
+    registrado, a troca aconteceu no jogo: registra e publica. O Paddock nunca
+    faz a troca por conta propria."""
+    c = _one(conn, "SELECT * FROM careers WHERE id = ?", (cid,))
+    if not c or c["finished"]:
+        return []
+    ultima = _one(conn, "SELECT MAX(visto_em) v FROM career_team_changes "
+                        "WHERE career_id = ?", (cid,))
+    desde = max(c["created_at"], (ultima and ultima["v"]) or "")
+    s = _one(conn, """
+        SELECT s.session_uid, s.track_id, s.started_at, d.team_name
+        FROM sessions s
+        JOIN drivers d ON d.session_uid = s.session_uid
+                      AND d.vehicle_idx = s.player_idx
+        WHERE s.started_at > ? AND s.player_idx IS NOT NULL AND d.is_ai = 0
+          AND s.categoria IN ('treino', 'quali', 'sprint', 'corrida')
+        ORDER BY s.started_at DESC LIMIT 1""", (desde,))
+    if not s or not s["team_name"] or s["team_name"] == c["team_name"]:
+        return []
+    nova = next((t for t in cd.season(c["season_year"])["teams"]
+                 if t["name"] == s["team_name"]), None)
+    if not nova:
+        return []     # equipe fora do grid da temporada (custom, classica...)
+    aceitar_teste = get_settings(conn)["aceitar_circuito_teste"] == "1"
+    pendentes = _rows(conn, """SELECT * FROM career_rounds WHERE career_id = ?
+                               AND round >= ? AND status = 'pending'
+                               ORDER BY round LIMIT ?""",
+                      (cid, c["current_round"], LOOKAHEAD))
+    alvo = next((r for r in pendentes
+                 if _pista_bate(r, s["track_id"], aceitar_teste)), None)
+    if not alvo:
+        return []     # outra pista: corrida rapida, contra-relogio etc.
+    de = c["team_name"]
+    conn.execute("UPDATE careers SET team_id = ?, team_name = ? WHERE id = ?",
+                 (nova["id"], nova["name"], cid))
+    conn.execute("""INSERT INTO career_team_changes
+                        (career_id, round, de, para, session_uid, visto_em)
+                    VALUES (?, ?, ?, ?, ?, ?)""",
+                 (cid, alvo["round"], de, nova["name"], s["session_uid"],
+                  s["started_at"]))
+    conn.commit()
+    eventos = [{"tipo": "troca_equipe", "de": de, "para": nova["name"],
+                "round": alvo["round"]}]
+    for n in season.registrar_troca(conn, cid, alvo["round"], alvo["gp_name"],
+                                    de, nova["name"]):
+        if n["urgente"]:
+            eventos.append({"tipo": "noticia_urgente", "manchete": n["manchete"]})
+    return eventos
 
 
 # ------------------------------------------------------------ ligacao com a captura
@@ -804,6 +885,7 @@ def sync(conn, career_id: int | None = None) -> list[dict]:
     c = _one(conn, "SELECT * FROM careers WHERE id = ?", (cid,))
     if c["finished"]:
         return []
+    eventos = _detectar_troca(conn, cid)
     aceitar_teste = get_settings(conn)["aceitar_circuito_teste"] == "1"
     novas = _rows(conn, """
         SELECT s.* FROM sessions s
@@ -814,7 +896,6 @@ def sync(conn, career_id: int | None = None) -> list[dict]:
           AND NOT EXISTS (SELECT 1 FROM career_sessions cs
                           WHERE cs.career_id = ? AND cs.session_uid = s.session_uid)
         ORDER BY s.started_at, s.finished_at""", (c["created_at"], cid))
-    eventos = []
     for s in novas:
         c = _one(conn, "SELECT * FROM careers WHERE id = ?", (cid,))
         if c["finished"]:
@@ -878,15 +959,21 @@ def _fechar_etapa(conn, cid: int, rnd: int, corrida: dict | None,
     conn.execute("UPDATE career_rounds SET status = 'done' WHERE career_id = ? "
                  "AND round = ?", (cid, rnd))
     eventos.append({"tipo": "etapa_concluida", "round": rnd})
-    _avancar(conn, cid)
+    tabela = standings(conn, cid)
+    urgentes = season.ao_fechar_etapa(conn, cid, rnd, tabela)
+    urgentes += _avancar(conn, cid)
     for code in _conferir_conquistas(conn, cid, rnd):
         eventos.append({"tipo": "conquista", "code": code})
-    for n in news.ao_fechar_etapa(conn, cid, rnd, standings(conn, cid)):
-        eventos.append({"tipo": "noticia_urgente", "manchete": n["manchete"]})
+    urgentes += news.ao_fechar_etapa(conn, cid, rnd, standings(conn, cid))
+    for n in urgentes:
+        if n and n["urgente"]:
+            eventos.append({"tipo": "noticia_urgente", "manchete": n["manchete"]})
     return eventos
 
 
-def _avancar(conn, cid: int):
+def _avancar(conn, cid: int) -> list[dict]:
+    """Abre a proxima etapa ou fecha a temporada. Devolve as noticias geradas
+    no fechamento (metas, reputacao, propostas)."""
     prox = _one(conn, "SELECT round FROM career_rounds WHERE career_id = ? AND "
                       "status = 'pending' ORDER BY round LIMIT 1", (cid,))
     if prox:
@@ -894,13 +981,15 @@ def _avancar(conn, cid: int):
                      (prox["round"], cid))
         conn.commit()
         _gerar_desafios(conn, cid, prox["round"])
-        return
+        return []
     # temporada acabou
-    tabela = standings(conn, cid)["pilotos"]
-    campeao = int(bool(tabela) and tabela[0]["jogador"])
+    tabela = standings(conn, cid)
+    pil = tabela["pilotos"]
+    campeao = int(bool(pil) and pil[0]["jogador"])
     conn.execute("UPDATE careers SET finished = 1, champion = ? WHERE id = ?",
                  (campeao, cid))
     conn.commit()
+    return season.fim_temporada(conn, cid, tabela)
 
 
 def skip_round(conn, cid: int, rnd: int):
@@ -1003,7 +1092,7 @@ def records(conn, cid: int) -> dict:
 EXPORT_VERSION = 1
 _TABELAS = ("career_rounds", "career_sessions", "career_results",
             "career_challenges", "career_predictions", "career_achievements",
-            "career_news")
+            "career_news", *season.TABELAS)
 
 
 def export(conn, cid: int) -> dict:
@@ -1092,7 +1181,25 @@ def overlay(conn, live: dict) -> dict:
         "engenheiro": _engenheiro_overlay(conn, live),
         "pagina": _pagina_overlay(conn),
         "noticias_urgentes": news.urgentes_recentes(conn, cid),
+        "rival": _rival_overlay(conn, cid, live, jogador),
     }
+
+
+def _rival_overlay(conn, cid: int, live: dict, jogador: dict | None) -> dict | None:
+    r = season.rival_atual(conn, cid)
+    if not r:
+        return None
+    out = {"piloto": r["piloto"], "pos": None, "diferenca_ms": None}
+    if jogador and live.get("torre"):
+        ele = next((x for x in live["torre"] if x.get("piloto") == r["piloto"]
+                    and x["idx"] != jogador["idx"]), None)
+        if ele:
+            out["pos"] = ele["pos"]
+            if live.get("categoria") in PONTUAVEIS and ele.get("gap_lider_ms") \
+                    is not None and jogador.get("gap_lider_ms") is not None:
+                # positivo = rival atras de voce
+                out["diferenca_ms"] = ele["gap_lider_ms"] - jogador["gap_lider_ms"]
+    return out
 
 
 def _pagina_overlay(conn) -> str:
@@ -1218,4 +1325,6 @@ def briefing(conn, cid: int, live: dict) -> dict:
         "desafios": challenges(conn, cid, c["current_round"]),
         "palpite": prediction(conn, cid, c["current_round"]),
         "noticias": news.ultimas(conn, cid),
+        "rival": season.rival(conn, cid, standings(conn, cid)),
+        "dificuldade": season.dificuldade(conn, cid),
     }

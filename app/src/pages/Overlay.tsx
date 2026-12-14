@@ -62,6 +62,15 @@ export default function Overlay() {
             </div>
           )}
           {j.punicao_s > 0 && <div className="ov-line"><span className="muted">Punição</span><b style={{ color: "var(--fail)" }}>+{j.punicao_s}s</b></div>}
+          {o.rival?.pos != null && (
+            <div className="ov-line">
+              <span className="muted">Rival · {o.rival.piloto.split(" ").slice(-1)[0]}</span>
+              <b className={o.rival.pos > j.pos ? "ov-ok" : "ov-atencao"}>
+                P{o.rival.pos}
+                {o.rival.diferenca_ms != null && ` · ${o.rival.diferenca_ms >= 0 ? "+" : "-"}${(Math.abs(o.rival.diferenca_ms) / 1000).toFixed(1)}s`}
+              </b>
+            </div>
+          )}
         </div>
       )}
 

@@ -433,3 +433,12 @@ body.overlay-mode #root { background: transparent; }
 .selo.urgente { color: #0b0c0f; background: var(--accent); border-color: var(--accent); }
 .badge { display: inline-block; min-width: 18px; padding: 1px 6px; margin-left: 6px; border-radius: 9px; background: var(--accent); color: #0b0c0f; font-size: 11px; font-family: inherit; font-style: normal; }
 .ov-toast.urgente { background: #fff; }
+
+/* ---------------------------------------------------------------- temporada e contratos */
+
+.rep-bar { height: 8px; border-radius: 4px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
+.rep-bar span { display: block; height: 100%; background: linear-gradient(90deg, var(--accent-2), var(--accent)); }
+.selo.assinada, .selo.aberta { color: var(--accent-2); border-color: var(--accent-2); }
+.selo.cumprida { color: var(--ok); border-color: var(--ok); }
+.selo.quebrada, .selo.recusada { color: var(--fail); border-color: var(--fail); }
+.news.email b.manchete { font-size: 16px; }
