@@ -394,3 +394,9 @@ body.overlay-mode #root { background: transparent; }
 .ov-ch.ok .s { color: var(--ok); }
 .ov-ch.fail .s { color: var(--fail); }
 .ov-toast { margin-top: 10px; padding: 8px 10px; border-radius: 10px; background: var(--accent); color: #0b0c0f; font-weight: 800; }
+.ov-ok { color: var(--ok); }
+.ov-atencao, .ov-apertado { color: #ffcc00; }
+.ov-fim, .ov-falta { color: var(--fail); }
+.ov-dots { display: flex; gap: 5px; justify-content: center; margin-top: 8px; }
+.ov-dots span { width: 6px; height: 6px; border-radius: 3px; background: rgba(255,255,255,0.25); }
+.ov-dots span.on { background: var(--accent); }

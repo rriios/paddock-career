@@ -39,6 +39,9 @@ def session_packet(t, frame, stype=15, voltas=20):
     for minutos, clima, ptemp, atemp, chuva in previsoes:
         body += struct.pack("<BBBbbbbB", 15, minutos, clima, ptemp, 0, atemp, 0, chuva)
     body += b"\x00" * (64 - len(previsoes)) * packets.FORECAST_SIZE
+    # precisao da previsao, dificuldade da IA, 3 ids de save e a janela de
+    # pit sugerida (ideal na 8, ultima na 12, volta em P9)
+    body += struct.pack("<BB12xBBB", 0, 85, 8, 12, 9)
     return header(packets.PKT_SESSION, t, frame) + body.ljust(724, b"\x00")
 
 
@@ -54,9 +57,11 @@ def car_damage_packet(t, frame, lap):
             asa = min(30 + lap * 9, 100)
             assoalho = min(lap * 8, 100)
         estourou = 1 if (i == 8 and lap >= 7) else 0
+        # pneu gasta 4% por volta e zera na troca da volta 6 (mesma do status)
+        pneu = lap * 4.0 if lap < 6 else (lap - 6) * 4.0 + 1.0
         body += struct.pack(
             "<4f4B4B4B18B",
-            *[min(lap * 4.0, 90)] * 4,
+            pneu, pneu * 0.9, pneu * 0.95, pneu * 0.85,
             *[0] * 4, *[0] * 4, *[0] * 4,
             asa, asa, 0, assoalho, 0, 0,
             0, 0, cambio, motor,
@@ -122,9 +127,11 @@ def car_status_packet(t, frame, lap):
     for i in range(22):
         visual = 17 if lap < 6 else 18          # medio -> duro
         idade = lap if lap < 6 else lap - 6
+        # 1,6 kg por volta saindo de 32,5 kg: da 20,3 voltas pra 20, apertado
+        tanque = max(0.0, 32.5 - lap * 1.6)
         body += struct.pack(
             "<BBBBBfffHHBBHBBBbfffBfffB",
-            1, 1, 1, 55, 0, 80.0, 110.0, 22.0, 13000, 3000, 8, 1, 0,
+            1, 1, 1, 55, 0, tanque, 110.0, 22.0, 13000, 3000, 8, 1, 0,
             17 if lap < 6 else 18, visual, idade, 0,
             500000.0, 120000.0, 4000000.0, 1, 0.0, 0.0, 0.0, 0,
         )
@@ -311,6 +318,12 @@ def simular(stype=15, voltas=20):
         time.sleep(0.2)
 
         send(event_packet(lap * 90.0 + 1, frame, code, make())); frame += 1
+        if lap == 3:
+            # "UDP Action 2" apertado e solto: troca a pagina do overlay
+            send(event_packet(lap * 90.0 + 2, frame, "BUTN",
+                              struct.pack("<I", packets.UDP_ACTION_BASE << 1))); frame += 1
+            send(event_packet(lap * 90.0 + 2.2, frame, "BUTN",
+                              struct.pack("<I", 0))); frame += 1
         print(f"  volta {lap}: {code}")
         time.sleep(0.4)
 
