@@ -8,7 +8,11 @@ import {
   type Achievement,
   type Briefing,
   type Challenge,
+  type NewsCategoria,
+  type NewsItem,
+  type NewsList,
   type Prediction,
+  type SeasonInfo,
   type Records,
   type Round,
   type Standings,
@@ -18,6 +22,7 @@ import { useAutoFocus } from "../lib/nav";
 const TABS = [
   ["visao", "Visão geral"],
   ["briefing", "Briefing"],
+  ["noticias", "Notícias"],
   ["calendario", "Calendário"],
   ["campeonato", "Campeonato"],
   ["desafios", "Desafios"],
@@ -29,7 +34,12 @@ const TABS = [
 export default function CareerPage({ ctx, tab: tabInicial }: { ctx: AppCtx; tab?: string }) {
   const [tab, setTab] = useState(tabInicial ?? "visao");
   const c = ctx.active;
+  const [naoLidas, setNaoLidas] = useState(0);
   useAutoFocus(tab);
+  useEffect(() => {
+    if (!c) return;
+    get<NewsList>(`/api/careers/${c.id}/news`).then((n) => setNaoLidas(n.nao_lidas)).catch(() => {});
+  }, [c?.id, c?.updated_at, tab]);
   if (!c) return <p className="muted">Nenhuma carreira ativa.</p>;
 
   return (
@@ -62,12 +72,14 @@ export default function CareerPage({ ctx, tab: tabInicial }: { ctx: AppCtx; tab?
             onClick={() => setTab(id)}
           >
             {nome}
+            {id === "noticias" && naoLidas > 0 && tab !== "noticias" && <span className="badge">{naoLidas}</span>}
           </button>
         ))}
       </div>
 
       {tab === "visao" && <Visao ctx={ctx} />}
       {tab === "briefing" && <BriefingTab ctx={ctx} />}
+      {tab === "noticias" && <Noticias ctx={ctx} onLidas={() => setNaoLidas(0)} />}
       {tab === "calendario" && <Calendario ctx={ctx} />}
       {tab === "campeonato" && <Campeonato ctx={ctx} />}
       {tab === "desafios" && <Desafios ctx={ctx} />}
@@ -84,12 +96,14 @@ function Visao({ ctx }: { ctx: AppCtx }) {
   const c = ctx.active!;
   const [desafios, setDesafios] = useState<Challenge[]>([]);
   const [tabela, setTabela] = useState<Standings | null>(null);
+  const [noticias, setNoticias] = useState<NewsItem[]>([]);
   const [manual, setManual] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
 
   useEffect(() => {
     get<Challenge[]>(`/api/careers/${c.id}/rounds/${c.current_round}/challenges`).then(setDesafios);
     get<Standings>(`/api/careers/${c.id}/standings`).then(setTabela);
+    get<NewsList>(`/api/careers/${c.id}/news`).then((n) => setNoticias(n.noticias.slice(0, 3)));
   }, [c.id, c.current_round, c.updated_at]);
 
   const pular = async () => {
@@ -149,6 +163,13 @@ function Visao({ ctx }: { ctx: AppCtx }) {
 
         <h2 className="section">Desafios da etapa</h2>
         {desafios.map((d) => <ChallengeRow key={d.id} d={d} />)}
+
+        {noticias.length > 0 && (
+          <>
+            <h2 className="section">Últimas do paddock</h2>
+            {noticias.map((n) => <NewsCard key={n.id} n={n} compacta />)}
+          </>
+        )}
       </div>
 
       <div className="panel">
@@ -370,6 +391,13 @@ function BriefingTab({ ctx }: { ctx: AppCtx }) {
             </>
           )}
 
+          {b.noticias?.length ? (
+            <>
+              <h2 className="section">Últimas do paddock</h2>
+              {b.noticias.map((n) => <NewsCard key={n.id} n={n} compacta />)}
+            </>
+          ) : null}
+
           <h2 className="section">Seu palpite</h2>
           {b.palpite?.p1 ? (
             <p>
@@ -382,6 +410,187 @@ function BriefingTab({ ctx }: { ctx: AppCtx }) {
         </div>
       </div>
     </div>
+  );
+}
+
+// ---------------------------------------------------------------- notícias
+
+const FILTROS: [NewsCategoria | "", string][] = [
+  ["", "Tudo"],
+  ["fato", "Fatos"],
+  ["rumor", "Rumores"],
+  ["futuro", "Seu futuro"],
+  ["oficial", "Oficial"],
+];
+
+const CATEGORIA: Record<NewsCategoria, string> = {
+  fato: "Fato",
+  rumor: "Rumor",
+  futuro: "Seu futuro",
+  oficial: "Oficial",
+};
+
+const CONF: Record<string, string> = { alta: "confiável", media: "meio a meio", baixa: "fofoca" };
+
+const STATUS: Record<string, string> = {
+  aberto: "em aberto",
+  confirmado: "confirmado",
+  nao_confirmado: "não se confirmou",
+};
+
+function NewsCard({ n, compacta, nova }: { n: NewsItem; compacta?: boolean; nova?: boolean }) {
+  return (
+    <div className={`news ${n.categoria} ${compacta ? "compacta" : ""} ${nova ? "nova" : ""}`}>
+      <div className="meta">
+        {n.urgente ? <span className="selo urgente">Urgente</span> : null}
+        <span>{CATEGORIA[n.categoria]}</span>
+        {n.round ? <span>· etapa {n.round}</span> : null}
+        {n.veiculo && (
+          <span>
+            · {n.veiculo} <span className={`conf ${n.confiabilidade}`}>({CONF[n.confiabilidade ?? ""]})</span>
+          </span>
+        )}
+        {n.status && n.status !== "aberto" && <span className={`selo ${n.status}`}>{STATUS[n.status]}</span>}
+      </div>
+      <b className="manchete">{n.manchete}</b>
+      {!compacta && n.texto && <p>{n.texto}</p>}
+    </div>
+  );
+}
+
+function Noticias({ ctx, onLidas }: { ctx: AppCtx; onLidas: () => void }) {
+  const c = ctx.active!;
+  const [filtro, setFiltro] = useState<NewsCategoria | "">("");
+  const [dados, setDados] = useState<NewsList | null>(null);
+  const [novas, setNovas] = useState<Set<number>>(new Set());
+
+  const carregar = () =>
+    get<NewsList>(`/api/careers/${c.id}/news${filtro ? `?categoria=${filtro}` : ""}`).then(setDados);
+
+  useEffect(() => {
+    carregar();
+  }, [c.id, c.updated_at, filtro]);
+
+  // marca como lidas ao abrir, mas destaca as que eram novas
+  useEffect(() => {
+    get<NewsList>(`/api/careers/${c.id}/news`).then(async (d) => {
+      setNovas(new Set(d.noticias.filter((n) => !n.lida).map((n) => n.id)));
+      if (d.nao_lidas) {
+        await post(`/api/careers/${c.id}/news/read`);
+        onLidas();
+      }
+    });
+  }, [c.id, c.updated_at]);
+
+  return (
+    <div className="grid-2" style={{ gridTemplateColumns: "1.6fr 1fr" }}>
+      <div>
+        <div className="news-filters">
+          {FILTROS.map(([id, nome]) => (
+            <button key={id} data-nav className={`btn ${filtro === id ? "primary" : ""}`} onClick={() => setFiltro(id)}>
+              {nome}
+            </button>
+          ))}
+        </div>
+        {dados?.noticias.length ? (
+          dados.noticias.map((n) => <NewsCard key={n.id} n={n} nova={novas.has(n.id)} />)
+        ) : (
+          <p className="muted">Nada por aqui ainda. As notícias saem quando cada etapa fecha.</p>
+        )}
+      </div>
+
+      <div>
+        <div className="panel">
+          <h2 className="section" style={{ marginTop: 0 }}>Aconteceu no jogo</h2>
+          <p className="muted" style={{ fontSize: 13, lineHeight: 1.5 }}>
+            Reuniões secretas e propostas ficam só dentro do F1 25, a telemetria não manda. Registre aqui e o
+            paddock fica sabendo. Se a troca acontecer de verdade, o grid do jogo confirma.
+          </p>
+          <EventoJogo ctx={ctx} onFeito={carregar} />
+        </div>
+
+        <div className="panel" style={{ marginTop: 16 }}>
+          <h2 className="section" style={{ marginTop: 0 }}>Placar dos veículos</h2>
+          <table className="tbl">
+            <thead><tr><th>Veículo</th><th>Acertou</th><th>Errou</th><th>Aberto</th></tr></thead>
+            <tbody>
+              {dados?.placar.map((p) => (
+                <tr key={p.veiculo}>
+                  <td>
+                    {p.veiculo}
+                    <div className={`conf ${p.confiabilidade}`} style={{ fontSize: 11 }}>{CONF[p.confiabilidade]}</div>
+                  </td>
+                  <td className="num">{p.confirmados}</td>
+                  <td className="num">{p.nao_confirmados}</td>
+                  <td className="num">{p.abertos}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="muted" style={{ fontSize: 12, marginTop: 12, lineHeight: 1.5 }}>
+            Rumores e veículos são ficção do Paddock, gerados a partir dos seus resultados. Fatos e notícias oficiais
+            saem só do que a telemetria capturou. O Paddock não troca ninguém de equipe: quem decide é o jogo.
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const EVENTOS = [
+  ["reuniao_secreta", "Reunião secreta"],
+  ["proposta", "Proposta de contrato"],
+  ["renovacao", "Conversa de renovação"],
+] as const;
+
+function EventoJogo({ ctx, onFeito }: { ctx: AppCtx; onFeito: () => void }) {
+  const c = ctx.active!;
+  const [equipes, setEquipes] = useState<string[]>([]);
+  const [tipo, setTipo] = useState<string>("reuniao_secreta");
+  const [equipe, setEquipe] = useState("");
+  const [erro, setErro] = useState<string | null>(null);
+
+  useEffect(() => {
+    get<SeasonInfo[]>("/api/career/seasons").then((ss) => {
+      const nomes = ss.find((s) => s.year === c.season_year)?.teams.map((t) => t.name) ?? [];
+      setEquipes(nomes);
+    });
+  }, [c.season_year]);
+
+  const renovacao = tipo === "renovacao";
+  const opcoes = equipes.filter((e) => e !== c.team_name);
+  const escolhida = renovacao ? c.team_name : equipe || opcoes[0] || "";
+
+  const enviar = async () => {
+    setErro(null);
+    try {
+      const n = await post<NewsItem>(`/api/careers/${c.id}/news/game-event`, { tipo, equipe: escolhida });
+      ctx.toast(`Publicado: ${n.manchete}`);
+      onFeito();
+    } catch (e) {
+      setErro((e as Error).message);
+    }
+  };
+
+  return (
+    <>
+      <div className="field">
+        <label>O que aconteceu</label>
+        <select className="input" data-nav value={tipo} onChange={(e) => setTipo(e.target.value)}>
+          {EVENTOS.map(([id, nome]) => <option key={id} value={id}>{nome}</option>)}
+        </select>
+      </div>
+      {!renovacao && (
+        <div className="field">
+          <label>Com qual equipe</label>
+          <select className="input" data-nav value={escolhida} onChange={(e) => setEquipe(e.target.value)}>
+            {opcoes.map((e) => <option key={e} value={e}>{e}</option>)}
+          </select>
+        </div>
+      )}
+      <button className="btn primary" data-nav onClick={enviar} disabled={!escolhida}>Registrar</button>
+      {erro && <p className="error">{erro}</p>}
+    </>
   );
 }
 

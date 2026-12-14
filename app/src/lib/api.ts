@@ -212,6 +212,33 @@ export interface Briefing {
   meta_posicao?: number;
   desafios?: Challenge[];
   palpite?: Prediction | null;
+  noticias?: NewsItem[];
+}
+
+export type NewsCategoria = "fato" | "rumor" | "futuro" | "oficial";
+
+export interface NewsItem {
+  id: number;
+  round: number | null;
+  categoria: NewsCategoria;
+  tipo: string;
+  manchete: string;
+  texto: string;
+  veiculo: string | null;
+  confiabilidade: "alta" | "media" | "baixa" | null;
+  sujeito: string | null;
+  equipe_origem: string | null;
+  equipe_alvo: string | null;
+  status: "aberto" | "confirmado" | "nao_confirmado" | null;
+  urgente: number;
+  lida: number;
+  criada_em: string;
+}
+
+export interface NewsList {
+  noticias: NewsItem[];
+  nao_lidas: number;
+  placar: { veiculo: string; confiabilidade: string; confirmados: number; nao_confirmados: number; abertos: number }[];
 }
 
 export interface TelemetryStatus {
@@ -246,6 +273,7 @@ export interface Overlay {
   desafios: { title: string; status: string; xp: number; ao_vivo: boolean | null }[];
   palpite: Prediction | null;
   conquistas_novas: string[];
+  noticias_urgentes: string[];
   engenheiro: Engenheiro | null;
   pagina: "corrida" | "estrategia";
 }

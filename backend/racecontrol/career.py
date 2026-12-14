@@ -27,6 +27,7 @@ from . import appendix as ap
 from . import buttons
 from . import career_data as cd
 from . import engineer
+from . import news
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS careers (
@@ -129,6 +130,7 @@ LOOKAHEAD = 3   # se a pista bater com uma das proximas N etapas, pula as do mei
 def init(conn: sqlite3.Connection):
     conn.executescript(SCHEMA)
     conn.commit()
+    news.init(conn)
 
 
 # ------------------------------------------------------------ configuracoes
@@ -241,6 +243,7 @@ def create(conn, driver_name: str, driver_number: int, team_id: int,
     conn.commit()
     activate(conn, cid)
     _gerar_desafios(conn, cid, 1)
+    news.ao_criar(conn, cid, _meta_posicao(conn, cid))
     return cid
 
 
@@ -254,7 +257,8 @@ def activate(conn, career_id: int):
 
 def delete(conn, career_id: int):
     for t in ("career_rounds", "career_sessions", "career_results",
-              "career_challenges", "career_predictions", "career_achievements"):
+              "career_challenges", "career_predictions", "career_achievements",
+              "career_news"):
         conn.execute(f"DELETE FROM {t} WHERE career_id = ?", (career_id,))
     conn.execute("DELETE FROM careers WHERE id = ?", (career_id,))
     conn.commit()
@@ -877,6 +881,8 @@ def _fechar_etapa(conn, cid: int, rnd: int, corrida: dict | None,
     _avancar(conn, cid)
     for code in _conferir_conquistas(conn, cid, rnd):
         eventos.append({"tipo": "conquista", "code": code})
+    for n in news.ao_fechar_etapa(conn, cid, rnd, standings(conn, cid)):
+        eventos.append({"tipo": "noticia_urgente", "manchete": n["manchete"]})
     return eventos
 
 
@@ -908,6 +914,7 @@ def skip_round(conn, cid: int, rnd: int):
     conn.commit()
     _avancar(conn, cid)
     _conferir_conquistas(conn, cid, rnd)
+    news.ao_fechar_etapa(conn, cid, rnd, standings(conn, cid))
 
 
 def manual_result(conn, cid: int, rnd: int, data: dict) -> list[dict]:
@@ -995,7 +1002,8 @@ def records(conn, cid: int) -> dict:
 
 EXPORT_VERSION = 1
 _TABELAS = ("career_rounds", "career_sessions", "career_results",
-            "career_challenges", "career_predictions", "career_achievements")
+            "career_challenges", "career_predictions", "career_achievements",
+            "career_news")
 
 
 def export(conn, cid: int) -> dict:
@@ -1083,6 +1091,7 @@ def overlay(conn, live: dict) -> dict:
         "conquistas_novas": [nomes.get(r["code"], r["code"]) for r in recentes],
         "engenheiro": _engenheiro_overlay(conn, live),
         "pagina": _pagina_overlay(conn),
+        "noticias_urgentes": news.urgentes_recentes(conn, cid),
     }
 
 
@@ -1208,4 +1217,5 @@ def briefing(conn, cid: int, live: dict) -> dict:
         "meta_posicao": _meta_posicao(conn, cid),
         "desafios": challenges(conn, cid, c["current_round"]),
         "palpite": prediction(conn, cid, c["current_round"]),
+        "noticias": news.ultimas(conn, cid),
     }

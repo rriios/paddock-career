@@ -400,3 +400,36 @@ body.overlay-mode #root { background: transparent; }
 .ov-dots { display: flex; gap: 5px; justify-content: center; margin-top: 8px; }
 .ov-dots span { width: 6px; height: 6px; border-radius: 3px; background: rgba(255,255,255,0.25); }
 .ov-dots span.on { background: var(--accent); }
+
+/* ---------------------------------------------------------------- noticias */
+
+.news-filters { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
+.news-filters .btn { padding: 8px 14px; font-size: 13px; }
+.news {
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  margin-bottom: 10px;
+}
+.news.fato { border-left-color: var(--muted); }
+.news.rumor { border-left-color: var(--accent-2); }
+.news.futuro { border-left-color: var(--accent); }
+.news.oficial { border-left-color: var(--ok); }
+.news.nova { box-shadow: 0 0 0 1px rgba(255, 90, 31, 0.35); }
+.news .meta { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
+.news b.manchete { display: block; font-size: 17px; line-height: 1.3; }
+.news p { margin: 6px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.news.compacta { padding: 10px 12px; }
+.news.compacta b.manchete { font-size: 15px; }
+.conf { font-weight: 800; }
+.conf.alta { color: var(--ok); }
+.conf.media { color: var(--accent-2); }
+.conf.baixa { color: var(--fail); }
+.selo { padding: 2px 7px; border-radius: 6px; border: 1px solid var(--line); font-weight: 700; }
+.selo.confirmado { color: var(--ok); border-color: var(--ok); }
+.selo.nao_confirmado { color: var(--fail); border-color: var(--fail); }
+.selo.urgente { color: #0b0c0f; background: var(--accent); border-color: var(--accent); }
+.badge { display: inline-block; min-width: 18px; padding: 1px 6px; margin-left: 6px; border-radius: 9px; background: var(--accent); color: #0b0c0f; font-size: 11px; font-family: inherit; font-style: normal; }
+.ov-toast.urgente { background: #fff; }

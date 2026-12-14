@@ -110,6 +110,12 @@ export default function App() {
             toast(`Conquista desbloqueada: ${c}`);
           }
         }
+        for (const n of o.noticias_urgentes ?? []) {
+          if (!vistos.current.has(n)) {
+            vistos.current.add(n);
+            toast(`URGENTE · ${n}`);
+          }
+        }
         if (o.carreira) await refresh();
       } catch {
         /* backend reiniciando */

@@ -95,6 +95,9 @@ export default function Overlay() {
       {o.conquistas_novas.map((c) => (
         <div key={c} className="ov-toast">🏆 {c}</div>
       ))}
+      {o.noticias_urgentes?.map((n) => (
+        <div key={n} className="ov-toast urgente">URGENTE · {n}</div>
+      ))}
     </div>
   );
 }
