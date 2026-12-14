@@ -26,8 +26,10 @@ import time
 from . import appendix as ap
 from . import buttons
 from . import career_data as cd
+from . import coletiva
 from . import engineer
 from . import news
+from . import social
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS careers (
@@ -131,6 +133,8 @@ def init(conn: sqlite3.Connection):
     conn.executescript(SCHEMA)
     conn.commit()
     news.init(conn)
+    coletiva.init(conn)
+    social.init(conn)
 
 
 # ------------------------------------------------------------ configuracoes
@@ -258,7 +262,8 @@ def activate(conn, career_id: int):
 def delete(conn, career_id: int):
     for t in ("career_rounds", "career_sessions", "career_results",
               "career_challenges", "career_predictions", "career_achievements",
-              "career_news"):
+              "career_news", "career_press", "career_press_q", "career_social_posts",
+              "career_social_followers"):
         conn.execute(f"DELETE FROM {t} WHERE career_id = ?", (career_id,))
     conn.execute("DELETE FROM careers WHERE id = ?", (career_id,))
     conn.commit()
@@ -881,8 +886,14 @@ def _fechar_etapa(conn, cid: int, rnd: int, corrida: dict | None,
     _avancar(conn, cid)
     for code in _conferir_conquistas(conn, cid, rnd):
         eventos.append({"tipo": "conquista", "code": code})
-    for n in news.ao_fechar_etapa(conn, cid, rnd, standings(conn, cid)):
+    tabela = standings(conn, cid)
+    for n in news.ao_fechar_etapa(conn, cid, rnd, tabela):
         eventos.append({"tipo": "noticia_urgente", "manchete": n["manchete"]})
+    # coletiva e redes sociais so com corrida de verdade (telemetria ou manual)
+    if corrida:
+        social.ao_fechar_etapa(conn, cid, rnd, tabela)
+        if coletiva.ao_fechar_etapa(conn, cid, rnd, tabela):
+            eventos.append({"tipo": "coletiva", "round": rnd})
     return eventos
 
 
@@ -1003,7 +1014,8 @@ def records(conn, cid: int) -> dict:
 EXPORT_VERSION = 1
 _TABELAS = ("career_rounds", "career_sessions", "career_results",
             "career_challenges", "career_predictions", "career_achievements",
-            "career_news")
+            "career_news", "career_press", "career_press_q", "career_social_posts",
+            "career_social_followers")
 
 
 def export(conn, cid: int) -> dict:
@@ -1092,7 +1104,13 @@ def overlay(conn, live: dict) -> dict:
         "engenheiro": _engenheiro_overlay(conn, live),
         "pagina": _pagina_overlay(conn),
         "noticias_urgentes": news.urgentes_recentes(conn, cid),
+        "coletiva_pendente": _coletiva_resumo(conn, cid),
     }
+
+
+def _coletiva_resumo(conn, cid: int) -> dict | None:
+    p = coletiva.pendente(conn, cid)
+    return p and {"id": p["id"], "round": p["round"], "gp": p["gp_name"]}
 
 
 def _pagina_overlay(conn) -> str:

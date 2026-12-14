@@ -33,6 +33,21 @@ desktop para Windows (Tauri) com o **Race Control** embutido.
   equipe: quando o grid do jogo muda, vira notícia "OFICIAL" e os rumores são
   marcados como confirmados ou não. Reuniões secretas e propostas do jogo
   (que não saem pelo UDP) podem ser registradas no botão "Aconteceu no jogo".
+- **Coletiva de imprensa:** depois de cada corrida, jornalistas fictícios fazem
+  até 3 perguntas montadas com o que aconteceu (resultado, punição, duelo com o
+  companheiro, campeonato, rumor sobre você, rival). Cada resposta tem um tom
+  (diplomática, confiante, polêmica) e mexe na reputação, vira manchete nas
+  Notícias, pode abrir rumor de mercado e repercute nas redes. Faltar custa
+  reputação.
+- **Redes sociais fictícias ("Arquibancada"):** torcedores, páginas, jornalistas,
+  equipes e pilotos reagem ao resultado e às suas declarações. Seu perfil ganha
+  ou perde seguidores com resultados, título e polêmicas, e leva os seguidores
+  para a temporada seguinte. Tem "Em alta" com as hashtags da etapa.
+- **Hall da fama:** a história do piloto em todas as temporadas da carreira
+  (títulos, vitórias, pódios, poles, temporada a temporada, equipes),
+  recordes (sequências, melhor campeonato, maior recuperação, pista favorita) e
+  momentos marcantes (estreia, primeiras vezes, hat-tricks, remontadas, trocas
+  de equipe, frases polêmicas). Também mostra todas as carreiras juntas.
 - **Saves exportáveis** em `.json` (levam junto a telemetria das sessões).
 - **Configura a telemetria do jogo** sozinho (arquivo de config do F1 25,
   com backup).
@@ -54,6 +69,9 @@ desktop para Windows (Tauri) com o **Race Control** embutido.
 backend/   Python: Race Control (captura UDP, banco, API) + modo carreira
   racecontrol/career.py       regras da carreira (ligação, desafios, palpites...)
   racecontrol/news.py         notícias, rumores e confirmação pelo grid real
+  racecontrol/coletiva.py     coletiva de imprensa pós-corrida
+  racecontrol/social.py       rede social fictícia e seguidores
+  racecontrol/halldafama.py   hall da fama (todas as temporadas e carreiras)
   racecontrol/career_api.py   endpoints /api/careers, /api/career/*, /api/system/*
   racecontrol/system.py       leitura/ajuste da telemetria do F1 25
   paddock_backend.py          processo único: captura + API + sync da carreira
