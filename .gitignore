@@ -1,0 +1,23 @@
+# python
+__pycache__/
+*.pyc
+backend/build/
+backend/dist/
+backend/*.db
+backend/*.db-shm
+backend/*.db-wal
+backend/config.json
+backend/backups/
+dados-dev/
+
+# audios do CrewChief: cada um importa os seus, nao redistribuir
+backend/web/audio/*
+!backend/web/audio/LEIA-ME.txt
+
+# app
+app/node_modules/
+app/dist/
+app/src-tauri/target/
+app/src-tauri/gen/
+app/src-tauri/binaries/*
+!app/src-tauri/binaries/.gitkeep

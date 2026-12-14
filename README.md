@@ -1,0 +1,76 @@
+# Paddock
+
+Modo carreira para o **F1 25** no PC, montado pela telemetria UDP do jogo. App
+desktop para Windows (Tauri) com o **Race Control** embutido.
+
+> Projeto pessoal, sem vínculo com EA, Codemasters ou Formula 1.
+
+## O que faz
+
+- **Hub de carreira:** continuar, nova carreira (temporada 2025 ou 2026),
+  carregar save, configurações. Navega por teclado ou controle.
+- **Race Weekend automático:** o app detecta o F1 25, liga a captura e liga
+  quali, sprint e corrida à etapa atual da carreira sozinho.
+- **Campeonato da carreira:** pilotos e construtores só com as corridas que
+  você jogou. Etapa sem telemetria pode ser lançada à mão ou pulada.
+- **Desafios por etapa** com meta ajustada ao seu ritmo, **palpites**
+  (pole, pódio, volta rápida), **recordes** e **21 conquistas**.
+- **Overlay no jogo:** painel transparente por cima do F1 25 com posição,
+  gap, pneu e desafios ao vivo. Atalho `Ctrl+Shift+O`.
+- **Saves exportáveis** em `.json` (levam junto a telemetria das sessões).
+- **Configura a telemetria do jogo** sozinho (arquivo de config do F1 25,
+  com backup).
+- O painel completo do **Race Control** (boletim, mapa ao vivo, coletiva,
+  modo TV) continua disponível em Configurações.
+
+## Limites (de verdade)
+
+- O F1 25 no PC usa o anticheat **EA Javelin**. O overlay é uma janela
+  transparente por cima do jogo, sem injeção. Funciona com o jogo em **tela
+  cheia sem borda**; em tela cheia exclusiva o Windows não deixa nada por cima.
+- O jogo não manda pela telemetria as corridas que a IA simula nem o save da
+  carreira dele. A carreira do Paddock é paralela e só conta o que foi capturado.
+- Telemetria no **formato UDP 2025** (vale também com o pacote 2026).
+
+## Estrutura
+
+```
+backend/   Python: Race Control (captura UDP, banco, API) + modo carreira
+  racecontrol/career.py       regras da carreira (ligação, desafios, palpites...)
+  racecontrol/career_api.py   endpoints /api/careers, /api/career/*, /api/system/*
+  racecontrol/system.py       leitura/ajuste da telemetria do F1 25
+  paddock_backend.py          processo único: captura + API + sync da carreira
+  paddock-backend.spec        PyInstaller -> sidecar .exe
+app/       Tauri 2 + React
+  src/                        telas (hub, nova carreira, carreira, overlay)
+  src-tauri/src/lib.rs        sidecar, overlay, detecção do jogo, atalho global
+```
+
+## Desenvolvimento
+
+```bash
+# backend
+cd backend
+pip install -r requirements.txt pytest
+python -m pytest -q tests
+python paddock_backend.py --data-dir ./dados-dev      # API em 127.0.0.1:47820
+python -m racecontrol.simulate corrida                # corrida falsa via UDP
+
+# interface no navegador (sem compilar o app)
+cd app && npm install && npm run dev                  # http://localhost:1420
+#   atalhos: #/career/palpites, #/settings, #/overlay
+
+# app completo (Windows)
+cd backend && pyinstaller paddock-backend.spec
+copy dist\paddock-backend.exe ..\app\src-tauri\binaries\paddock-backend-x86_64-pc-windows-msvc.exe
+cd ..\app && npx tauri build
+```
+
+Para testar a carreira com o simulador, ligue em Configurações
+"Simulador conta na carreira".
+
+## Build e release
+
+O GitHub Actions (`.github/workflows/build.yml`) roda os testes, empacota o
+backend, compila o app e publica o instalador `.exe` como artefato. Uma tag
+`v*` publica uma release.
