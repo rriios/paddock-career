@@ -1,0 +1,39 @@
+// Ponte com o lado nativo (Tauri). Fora do Tauri (vite no navegador) vira no-op,
+// pra dar pra desenvolver a interface sem compilar o app.
+
+import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+
+export const isTauri = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T | null> {
+  if (!isTauri()) return null;
+  return invoke<T>(cmd, args);
+}
+
+export const native = {
+  setOverlayEnabled: (enabled: boolean) => call<void>("set_overlay_enabled", { enabled }),
+  toggleOverlay: () => call<boolean>("toggle_overlay"),
+  gameRunning: () => call<boolean>("game_running"),
+  saveTextFile: (defaultName: string, contents: string) =>
+    call<string | null>("save_text_file", { defaultName, contents }),
+  openTextFile: () => call<string | null>("open_text_file"),
+  openUrl: (url: string) =>
+    isTauri() ? call<void>("open_url", { url }) : Promise.resolve(void window.open(url, "_blank")),
+  dataDir: () => call<string>("data_dir_cmd"),
+  quit: () => call<void>("quit_app"),
+};
+
+export function onGameStatus(cb: (running: boolean) => void): () => void {
+  if (!isTauri()) return () => {};
+  let un: UnlistenFn | null = null;
+  let vivo = true;
+  listen<boolean>("game-status", (e) => cb(e.payload)).then((u) => {
+    if (vivo) un = u;
+    else u();
+  });
+  return () => {
+    vivo = false;
+    un?.();
+  };
+}

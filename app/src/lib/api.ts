@@ -1,0 +1,206 @@
+// Cliente da API local (backend Python embutido como sidecar).
+
+export const API = "http://127.0.0.1:47820";
+
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const r = await fetch(API + path, {
+    method,
+    headers: body !== undefined ? { "content-type": "application/json" } : undefined,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  if (!r.ok) {
+    let msg = r.statusText;
+    try {
+      const j = await r.json();
+      msg = typeof j.detail === "string" ? j.detail : JSON.stringify(j.detail);
+    } catch {
+      /* corpo sem json */
+    }
+    throw new ApiError(r.status, msg);
+  }
+  return r.json() as Promise<T>;
+}
+
+export const get = <T>(p: string) => req<T>("GET", p);
+export const post = <T>(p: string, b?: unknown) => req<T>("POST", p, b ?? {});
+export const put = <T>(p: string, b: unknown) => req<T>("PUT", p, b);
+export const del = <T>(p: string) => req<T>("DELETE", p);
+
+// ---------------------------------------------------------------- tipos
+
+export interface Team {
+  id: number;
+  name: string;
+  color: string;
+  tier: number;
+  drivers: string[];
+}
+
+export interface SeasonInfo {
+  year: number;
+  label: string;
+  rounds: { round: number; gp: string; track_id: number | null; sprint: boolean }[];
+  teams: Team[];
+}
+
+export interface Stats {
+  corridas: number;
+  vitorias: number;
+  podios: number;
+  poles: number;
+  voltas_rapidas: number;
+  pontos: number;
+  abandonos: number;
+  vitorias_sprint: number;
+  xp: number;
+  nivel: number;
+  titulos: number;
+}
+
+export interface Round {
+  career_id: number;
+  round: number;
+  gp_name: string;
+  track_id: number | null;
+  has_sprint: number;
+  status: "pending" | "done" | "skipped";
+  results?: Record<string, CareerResult>;
+}
+
+export interface CareerResult {
+  kind: string;
+  position: number | null;
+  grid: number | null;
+  points: number;
+  best_lap_ms: number | null;
+  fastest_lap: number;
+  num_penalties: number;
+  dnf: number;
+  teammate_pos: number | null;
+  source: string;
+}
+
+export interface Career {
+  id: number;
+  driver_name: string;
+  driver_number: number;
+  team_id: number;
+  team_name: string;
+  season_year: number;
+  current_round: number;
+  is_active: number;
+  finished: number;
+  champion: number;
+  parent_id: number | null;
+  created_at: string;
+  updated_at: string;
+  stats: Stats;
+  team: Team | null;
+  total_rounds: number;
+  next_round: Round | null;
+}
+
+export interface Challenge {
+  id: number;
+  round: number;
+  code: string;
+  title: string;
+  target: number;
+  xp: number;
+  status: "pending" | "ok" | "fail";
+}
+
+export interface Prediction {
+  round: number;
+  pole: string | null;
+  p1: string | null;
+  p2: string | null;
+  p3: string | null;
+  fastest_lap: string | null;
+  score: number | null;
+  detail: Record<string, { real: string | null; acertou?: boolean; pontos?: number }> | null;
+}
+
+export interface Achievement {
+  code: string;
+  title: string;
+  description: string;
+  unlocked: boolean;
+  unlocked_at: string | null;
+  round: number | null;
+}
+
+export interface Standings {
+  pilotos: { pos: number; piloto: string; equipe: string; pontos: number; vitorias: number; podios: number; jogador: boolean }[];
+  construtores: { pos: number; equipe: string; pontos: number; vitorias: number }[];
+}
+
+export interface Records {
+  melhor_chegada: { gp: string; posicao: number } | null;
+  maior_recuperacao: { gp: string; de: number; para: number; ganho: number } | null;
+  melhor_largada: { gp: string; posicao: number } | null;
+  voltas_por_pista: { gp_name: string; ms: number }[];
+  pontos_palpites: number;
+}
+
+export interface Settings {
+  aceitar_circuito_teste: string;
+  overlay_ativo: string;
+  udp_porta: string;
+}
+
+export interface TelemetryStatus {
+  config_encontrada: boolean;
+  caminho: string | null;
+  jogo_aberto: boolean;
+  porta_app: number;
+  ok: boolean;
+  mensagem: string;
+  pendente?: Record<string, { atual: string; desejado: string }>;
+}
+
+export interface Overlay {
+  carreira: { id: number; piloto: string; equipe: string; numero: number; ano: number } | null;
+  etapa: Round | null;
+  ao_vivo: boolean;
+  sessao: string | null;
+  categoria: string | null;
+  volta: number | null;
+  total_voltas: number | null;
+  safety_car: string | null;
+  jogador: {
+    pos: number;
+    grid_pos: number;
+    gap_lider_ms: number;
+    gap_frente_ms: number;
+    pneu: string;
+    pneu_voltas: number;
+    punicao_s: number;
+    melhor_volta_ms: number;
+  } | null;
+  desafios: { title: string; status: string; xp: number; ao_vivo: boolean | null }[];
+  palpite: Prediction | null;
+  conquistas_novas: string[];
+}
+
+// ---------------------------------------------------------------- util
+
+export function lapTime(ms: number | null | undefined): string {
+  if (!ms) return "-";
+  const m = Math.floor(ms / 60000);
+  const s = ((ms % 60000) / 1000).toFixed(3).padStart(6, "0");
+  return `${m}:${s}`;
+}
+
+export function gap(ms: number | null | undefined): string {
+  if (!ms) return "-";
+  return `+${(ms / 1000).toFixed(1)}s`;
+}

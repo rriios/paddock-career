@@ -1,0 +1,1733 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Race Control</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --field:#DCDED8; --paper:#FFFFFF; --ink:#14140F; --ink-soft:#5C5D55;
+  --rule:#14140F; --hair:#C9CBC3; --stamp:#C4131A; --amber:#A66A00; --green:#1B6337;
+  --display:"Barlow Condensed",Impact,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,monospace;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--field);color:var(--ink);font-family:var(--mono);font-size:14px;line-height:1.5}
+button{font:inherit;color:inherit}
+
+.masthead{background:var(--ink);color:var(--field);padding:18px 20px 14px}
+.masthead-inner{max-width:1080px;margin:0 auto}
+.masthead h1{font-family:var(--display);font-weight:700;font-size:clamp(38px,9vw,72px);line-height:.88;text-transform:uppercase;margin:0}
+.masthead .sub{display:flex;flex-wrap:wrap;gap:6px 22px;margin-top:12px;padding-top:10px;border-top:1px solid #4A4A42;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#A7A99F}
+.live-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--stamp);margin-right:6px;vertical-align:1px;animation:pulse 1.6s infinite}
+@keyframes pulse{50%{opacity:.25}}
+.sub .on-air{color:#FF6B6B}
+
+.tabs{max-width:1080px;margin:0 auto;padding:0 20px;display:flex;overflow-x:auto;border-bottom:3px solid var(--rule)}
+.tab{background:none;border:0;cursor:pointer;padding:13px 16px;font-family:var(--display);font-size:19px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-soft);border-bottom:3px solid transparent;margin-bottom:-3px;white-space:nowrap}
+.tab[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--stamp)}
+.tab:focus-visible{outline:2px solid var(--stamp);outline-offset:-2px}
+.tab .live-dot{width:7px;height:7px}
+
+main{max-width:1080px;margin:0 auto;padding:24px 20px 80px}
+.panel[hidden]{display:none}
+
+.bulletin{background:var(--paper);border:1px solid var(--hair);border-left:6px solid var(--ink);padding:14px 16px 14px 18px;margin-bottom:10px;display:grid;grid-template-columns:64px 1fr auto;gap:0 16px;align-items:start}
+.bulletin[data-sev="grave"]{border-left-color:var(--stamp)}
+.bulletin[data-sev="aviso"]{border-left-color:var(--amber)}
+.bulletin[data-sev="bom"]{border-left-color:var(--green)}
+.doc-no{font-size:10px;letter-spacing:.1em;color:var(--ink-soft);padding-top:3px;white-space:nowrap}
+.doc-no b{display:block;font-size:19px;font-weight:600;color:var(--ink);letter-spacing:0}
+.bulletin h3{font-family:var(--display);font-size:23px;font-weight:600;line-height:1.05;margin:0 0 3px;text-transform:uppercase}
+.bulletin p{margin:0;color:var(--ink-soft);font-size:13px}
+.bulletin .where{display:block;margin-top:5px;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-soft)}
+.stamp{font-family:var(--display);font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.14em;border:2px solid currentColor;padding:2px 8px;transform:rotate(-3deg);white-space:nowrap;align-self:center}
+[data-sev="grave"] .stamp{color:var(--stamp)}
+[data-sev="aviso"] .stamp{color:var(--amber)}
+[data-sev="bom"] .stamp{color:var(--green)}
+[data-sev="info"] .stamp{color:var(--ink-soft)}
+
+.card{background:var(--paper);border:1px solid var(--hair);padding:16px 18px;margin-bottom:10px}
+.card h3{font-family:var(--display);font-size:26px;font-weight:600;margin:0 0 2px;text-transform:uppercase}
+.card .meta{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-soft)}
+.card.clickable{cursor:pointer;width:100%;text-align:left;display:block}
+.card.clickable:hover{border-color:var(--ink)}
+.card.clickable:focus-visible{outline:2px solid var(--stamp);outline-offset:2px}
+
+table{width:100%;border-collapse:collapse;background:var(--paper)}
+th{font-family:var(--display);font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.1em;text-align:left;padding:9px 10px;border-bottom:2px solid var(--rule);white-space:nowrap}
+td{padding:9px 10px;border-bottom:1px solid var(--hair);font-size:13px}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+.pos{font-family:var(--display);font-size:21px;font-weight:700;width:1%}
+tbody tr:first-child .pos{color:var(--stamp)}
+.team-bar{display:inline-block;width:4px;height:15px;vertical-align:-3px;margin-right:8px}
+
+.section-rule{font-family:var(--display);font-size:14px;font-weight:600;text-transform:uppercase;letter-spacing:.18em;color:var(--ink-soft);border-bottom:2px solid var(--rule);padding-bottom:5px;margin:26px 0 12px;display:flex;justify-content:space-between;align-items:flex-end;gap:12px}
+.empty{background:var(--paper);border:1px dashed var(--hair);padding:36px 20px;text-align:center;color:var(--ink-soft);font-size:13px}
+.back{background:none;border:0;cursor:pointer;padding:6px 0;margin-bottom:14px;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-soft)}
+.back:hover{color:var(--ink)}
+
+.btn{background:var(--ink);color:var(--field);border:0;cursor:pointer;padding:8px 14px;font-family:var(--display);font-size:15px;font-weight:600;text-transform:uppercase;letter-spacing:.08em}
+.btn:hover{background:var(--stamp)}
+.btn.ghost{background:none;color:var(--ink-soft);border:1px solid var(--hair)}
+.btn.ghost:hover{background:none;color:var(--ink);border-color:var(--ink)}
+.btn.ghost[aria-pressed="true"]{background:var(--ink);color:var(--field);border-color:var(--ink)}
+
+/* torre ao vivo */
+.tower{background:var(--paper);border:1px solid var(--hair)}
+.tower-head{background:var(--ink);color:var(--field);padding:12px 16px;display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 16px;align-items:baseline}
+.tower-head h2{font-family:var(--display);font-size:28px;font-weight:700;margin:0;text-transform:uppercase}
+.tower-head .lapcount{font-family:var(--display);font-size:26px;font-weight:600}
+.sc-banner{background:var(--amber);color:#fff;font-family:var(--display);font-size:18px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;padding:6px 16px}
+.tyre{display:inline-block;font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;border:1.5px solid currentColor;border-radius:9px;padding:1px 7px}
+.tyre.macio{color:var(--stamp)}.tyre.medio{color:var(--amber)}.tyre.duro{color:var(--ink-soft)}
+.tyre.intermediario{color:var(--green)}.tyre.chuva{color:#1A4FA0}
+.pitting{color:var(--green);font-weight:600}
+
+/* graficos */
+.chart-wrap{background:var(--paper);border:1px solid var(--hair);padding:14px}
+.chart-wrap svg{display:block;width:100%;height:auto;overflow:visible}
+.legend{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.legend button{background:none;border:1px solid var(--hair);cursor:pointer;padding:3px 8px;font-size:11px;display:flex;align-items:center;gap:6px}
+.legend button[aria-pressed="true"]{border-color:var(--ink);background:#F3F4F0}
+.legend .swatch{width:10px;height:10px;flex:none}
+.trace{fill:none;stroke-width:2;opacity:.28;transition:opacity .15s,stroke-width .15s}
+.trace.on{opacity:1;stroke-width:3}
+.gridline{stroke:var(--hair);stroke-width:1}
+.axis-label{font-family:var(--mono);font-size:9px;fill:var(--ink-soft)}
+
+/* barras de stint */
+.stint-row{display:grid;grid-template-columns:150px 1fr;gap:12px;align-items:center;padding:5px 0;border-bottom:1px solid var(--hair)}
+.stint-row .who{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stint-bar{display:flex;height:20px}
+.stint-seg{display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:600;text-transform:uppercase;color:#fff;letter-spacing:.05em;overflow:hidden}
+.seg-macio{background:var(--stamp)}.seg-medio{background:var(--amber)}.seg-duro{background:#6E7068}
+.seg-intermediario{background:var(--green)}.seg-chuva{background:#1A4FA0}.seg--{background:var(--hair)}
+
+/* previsao do tempo */
+.weather{display:flex;gap:0;border-bottom:1px solid var(--hair);overflow-x:auto}
+.weather div{flex:1;min-width:88px;padding:8px 10px;border-right:1px solid var(--hair);font-size:11px}
+.weather div:last-child{border-right:0}
+.weather .quando{font-family:var(--display);font-size:17px;font-weight:600;letter-spacing:.04em}
+.weather .chuva{color:var(--ink-soft)}
+.weather.molhado .quando{color:#1A4FA0}
+.weather div[data-chuva="alta"]{background:#E7EDF6}
+.weather div[data-chuva="alta"] .chuva{color:#1A4FA0;font-weight:600}
+
+/* mapa da pista */
+.trackmap{border-bottom:1px solid var(--hair);padding:12px;background:#F6F7F3}
+.trackmap svg{display:block;width:100%;height:auto;max-height:340px}
+.track-line{fill:none;stroke:var(--ink);stroke-width:7;stroke-linejoin:round;stroke-linecap:round;opacity:.16}
+.car-dot{stroke:#fff;stroke-width:1.5}
+.car-label{font-family:var(--mono);font-size:9px;font-weight:600;fill:var(--ink)}
+
+/* dano */
+.dmg{display:inline-block;min-width:34px;font-size:11px;font-variant-numeric:tabular-nums}
+.dmg.ok{color:var(--hair)}
+.dmg.med{color:var(--amber)}
+.dmg.alto{color:var(--stamp);font-weight:600}
+
+.roxo{color:#7A2E8F;font-weight:600}
+
+/* coletiva de imprensa */
+.press-aviso{background:#F3EFE2;border:1px solid #D8CFA8;border-left:4px solid var(--amber);padding:9px 13px;margin-bottom:12px;font-size:12px;color:#6B5D2E}
+.cronica{background:var(--paper);border:1px solid var(--hair);padding:20px 22px;margin-bottom:10px}
+.cronica p{margin:0 0 12px;font-size:15px;line-height:1.65}
+.cronica p:last-child{margin-bottom:0}
+.cronica .lead::first-letter{font-family:var(--display);font-size:52px;font-weight:700;float:left;line-height:.8;margin:3px 10px 0 0;color:var(--stamp)}
+.quote{background:var(--paper);border:1px solid var(--hair);border-left:4px solid var(--ink);padding:14px 18px;margin-bottom:8px}
+.quote .who{display:flex;align-items:center;gap:10px;margin-bottom:7px}
+.quote .who b{font-family:var(--display);font-size:20px;font-weight:600;text-transform:uppercase}
+.quote .who .badge{font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-soft);border:1px solid var(--hair);padding:1px 6px}
+.quote p{margin:0;font-size:14px;line-height:1.6;font-style:italic;color:#2A2A22}
+.reporter{background:var(--paper);border:1px solid var(--hair);padding:14px 18px;margin-bottom:8px;display:grid;grid-template-columns:auto 1fr;gap:0 14px;align-items:start}
+.reporter .avatar{width:42px;height:42px;border-radius:50%;background:var(--ink);color:var(--field);display:flex;align-items:center;justify-content:center;font-family:var(--display);font-size:20px;font-weight:700}
+.reporter[data-rep="pista"] .avatar{background:#1B6337}
+.reporter[data-rep="analise"] .avatar{background:#1A4FA0}
+.reporter[data-rep="direcao"] .avatar{background:var(--stamp)}
+.reporter[data-rep="bastidor"] .avatar{background:#A66A00}
+.reporter .quem b{font-family:var(--display);font-size:19px;font-weight:600;text-transform:uppercase;display:block;line-height:1.1}
+.reporter .quem span{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-soft)}
+.reporter p{grid-column:2;margin:7px 0 0;font-size:14px;line-height:1.6;color:#2A2A22}
+
+/* chips de categoria na lista de fins de semana */
+.cat-chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:9px}
+.chip{font-family:var(--display);font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#fff;padding:2px 9px;border-radius:3px}
+/* abas de sessao dentro do fim de semana */
+.wk-tabs{display:flex;flex-wrap:wrap;gap:0;border-bottom:2px solid var(--rule);margin:16px 0 4px}
+.wk-tab{background:none;border:0;cursor:pointer;padding:10px 16px;font-family:var(--display);font-size:17px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-soft);border-bottom:3px solid transparent;margin-bottom:-2px;display:flex;align-items:center;gap:7px}
+.wk-tab[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--ink)}
+.wk-tab:focus-visible{outline:2px solid var(--stamp);outline-offset:-2px}
+.wk-dot{width:9px;height:9px;border-radius:50%;flex:none}
+.motor-tag{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-soft)}
+
+/* perfil do piloto */
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));border-top:1px solid var(--hair);border-left:1px solid var(--hair);margin-bottom:10px}
+.stats div{background:var(--paper);padding:12px 14px;border-right:1px solid var(--hair);border-bottom:1px solid var(--hair)}
+.stats .rot{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-soft)}
+.stats .val{font-family:var(--display);font-size:34px;font-weight:700;line-height:1}
+.stats .val small{font-size:15px;color:var(--ink-soft);font-weight:600}
+.link-driver{background:none;border:0;padding:0;cursor:pointer;font:inherit;text-align:left;border-bottom:1px dotted var(--hair)}
+.link-driver:hover{border-bottom-color:var(--ink)}
+
+/* melhores momentos */
+.moment{display:grid;grid-template-columns:52px 1fr;gap:14px;background:var(--paper);border:1px solid var(--hair);border-left:4px solid var(--ink);padding:11px 14px;margin-bottom:6px}
+.moment[data-sev="grave"]{border-left-color:var(--stamp)}
+.moment[data-sev="aviso"]{border-left-color:var(--amber)}
+.moment[data-sev="bom"]{border-left-color:var(--green)}
+.moment .lap{font-family:var(--display);font-size:26px;font-weight:700;line-height:1;color:var(--ink-soft)}
+.moment .lap small{display:block;font-size:9px;letter-spacing:.1em}
+.moment h4{font-family:var(--display);font-size:20px;font-weight:600;margin:0 0 2px;text-transform:uppercase}
+.moment p{margin:0;font-size:12px;color:var(--ink-soft)}
+
+.strat{display:flex;gap:10px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--hair);font-size:13px}
+.strat .tag{font-family:var(--display);font-size:12px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;padding:1px 7px;border:1.5px solid currentColor;white-space:nowrap}
+.strat .tag.undercut{color:var(--green)}
+.strat .tag.overcut{color:#1A4FA0}
+
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;align-items:center}
+select{font:inherit;padding:7px 10px;border:1px solid var(--hair);background:var(--paper);color:var(--ink)}
+
+@media (max-width:560px){
+  .bulletin{grid-template-columns:1fr auto;gap:6px 12px}
+  .doc-no{grid-column:1/-1;display:flex;align-items:baseline;gap:8px}
+  .doc-no b{display:inline}
+  .stamp{grid-column:2;align-self:start}
+  .stint-row{grid-template-columns:1fr;gap:3px}
+  td,th{padding:7px 6px;font-size:12px}
+  .hide-sm{display:none}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<header class="masthead">
+  <div class="masthead-inner">
+    <h1>Race Control</h1>
+    <div class="sub">
+      <span>Boletim da direcao de prova</span>
+      <span id="stat-season">—</span>
+      <span id="stat-sessions">—</span>
+      <span id="stat-live"></span>
+    </div>
+  </div>
+</header>
+
+<nav class="tabs" role="tablist">
+  <button class="tab" role="tab" data-view="live" aria-selected="false">Ao vivo</button>
+  <button class="tab" role="tab" data-view="feed" aria-selected="true">Mural</button>
+  <button class="tab" role="tab" data-view="sessions" aria-selected="false">Fins de semana</button>
+  <button class="tab" role="tab" data-view="standings" aria-selected="false">Campeonato</button>
+  <button class="tab" role="tab" data-view="records" aria-selected="false">Recordes</button>
+</nav>
+
+<main>
+  <div class="panel" id="panel-live" hidden></div>
+  <div class="panel" id="panel-feed"></div>
+  <div class="panel" id="panel-sessions" hidden></div>
+  <div class="panel" id="panel-standings" hidden></div>
+  <div class="panel" id="panel-records" hidden></div>
+  <div class="panel" id="panel-driver" hidden></div>
+  <div class="panel" id="panel-detail" hidden></div>
+</main>
+
+<script>
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const get = async p => { const r = await fetch(p); if (!r.ok) throw new Error(r.status); return r.json(); };
+
+const STAMP = { grave:"Grave", aviso:"Atencao", bom:"Destaque", info:"Registro" };
+
+const TEAM_COLORS = {
+  "Ferrari":"#E8002D","Mercedes":"#00A19B","Red Bull Racing":"#1B3D9C",
+  "McLaren":"#FF8000","Aston Martin":"#00594F","Alpine":"#0093CC",
+  "Williams":"#1868DB","RB":"#6C98FF","Haas":"#8E9195","Sauber":"#00C400",
+};
+const FALLBACK = ["#B5651D","#5B3A8C","#0E7C7B","#8C1C4B","#3F6B2A","#7A5C2E"];
+const teamColor = (team, idx=0) => {
+  const base = String(team||"").replace(/ '\d\d$/,"");
+  return TEAM_COLORS[base] || FALLBACK[idx % FALLBACK.length];
+};
+
+const lapTime = ms => {
+  if (!ms) return "—";
+  const m = Math.floor(ms/60000), s = ((ms%60000)/1000).toFixed(3);
+  return m ? `${m}:${s.padStart(6,"0")}` : s;
+};
+const gap = ms => !ms ? "—" : (ms >= 60000 ? lapTime(ms) : `+${(ms/1000).toFixed(3)}`);
+
+const emptyState = m => `<div class="empty">${esc(m)}</div>`;
+
+const bulletin = (e, showWhere) => `
+  <article class="bulletin" data-sev="${esc(e.severity)}">
+    <div class="doc-no">Doc <b>${String(e.id).padStart(3,"0")}</b></div>
+    <div>
+      <h3>${esc(e.headline)}</h3>
+      <p>${esc(e.body)}</p>
+      ${showWhere && e.track_name ? `<span class="where">${esc(e.track_name)} · ${esc(e.session_label)}</span>` : ""}
+    </div>
+    <span class="stamp">${STAMP[e.severity] || "Registro"}</span>
+  </article>`;
+
+/* ------------------------------------------------------------- ao vivo */
+
+let liveTimer = null;
+let mapaCache = { id: null, pontos: null };
+
+/* ============================================================
+   ENGENHEIRO DE PISTA — narra os eventos ao vivo por voz
+   ============================================================ */
+
+const eng = {
+  ligado: false,
+  voz: null,
+  anterior: null,        // snapshot da ultima leitura, pra detectar mudancas
+  fila: [],              // frases esperando pra falar
+  falando: false,
+  jaAvisou: {},          // evita repetir o mesmo aviso (ex: dano)
+  ultimoEventoSeq: null, // ultimo evento do mural (colisao, penalidade...) ja falado
+};
+
+function engVozesDisponiveis() {
+  const todas = window.speechSynthesis ? speechSynthesis.getVoices() : [];
+  const pt = todas.filter(v => /pt(-|_)?(BR|PT)?/i.test(v.lang));
+  return pt.length ? pt : todas;
+}
+
+// Onde ficam os clipes. Podem vir de duas fontes:
+//   1. gravados por voce: web/audio/<chave>.mp3
+//   2. importados do CrewChief: web/audio/<chave>_1.wav, _2.wav... (varios)
+// O indice crewchief_index.json (gerado pelo importador) diz o que existe.
+const ENG_AUDIO_BASE = "/static/audio/";
+const engClipesConhecidos = {};
+let engIndice = null;   // { frases: {chave:[arquivos]}, numeros: bool }
+
+async function engCarregarIndice() {
+  if (engIndice !== null) return;
+  try {
+    const r = await fetch(ENG_AUDIO_BASE + "crewchief_index.json", { cache: "no-store" });
+    engIndice = r.ok ? await r.json() : { frases: {}, numeros: false };
+  } catch { engIndice = { frases: {}, numeros: false }; }
+}
+
+function engFalar(texto, prioridade = false, chave = null) {
+  if (!eng.ligado || !window.speechSynthesis) return;
+  const item = { texto, chave };
+  if (prioridade) eng.fila.unshift(item);
+  else eng.fila.push(item);
+  if (eng.fila.length > 5) eng.fila = eng.fila.slice(-5);
+  engProcessarFila();
+}
+
+// escolhe o arquivo de clipe pra uma chave: sorteia entre as variacoes do
+// CrewChief; se nao houver, tenta um mp3 gravado por voce; se nada, null
+function engArquivoDaChave(chave) {
+  if (engIndice && engIndice.frases[chave] && engIndice.frases[chave].length) {
+    const vars = engIndice.frases[chave];
+    return ENG_AUDIO_BASE + vars[Math.floor(Math.random() * vars.length)];
+  }
+  if (engClipesConhecidos[chave] !== false) {
+    return ENG_AUDIO_BASE + chave + ".wav";  // pode existir ou nao
+  }
+  return null;
+}
+
+function engProcessarFila() {
+  if (eng.falando || !eng.fila.length) return;
+  const item = eng.fila.shift();
+  eng.falando = true;
+
+  // trava: garante que a conclusao (e qualquer fallback) rode UMA vez so.
+  // sem isso, onerror + catch podiam disparar juntos e sobrepor as vozes.
+  let concluido = false;
+  const proximo = () => {
+    if (concluido) return;
+    concluido = true;
+    eng.falando = false;
+    engProcessarFila();
+  };
+  const fallbackSintese = () => {
+    if (concluido) return;
+    concluido = true;
+    // nao marca eng.falando=false aqui: engSintetizar chama proximo no fim
+    engSintetizar(item.texto, () => { eng.falando = false; engProcessarFila(); });
+  };
+
+  // sequencia de clipes emendados (gap, posicao)
+  if (item.sequencia && item.sequencia.length) {
+    let i = 0;
+    let algumTocou = false;
+    const tocarProximo = () => {
+      if (concluido) return;
+      if (i >= item.sequencia.length) { proximo(); return; }
+      const audio = new Audio(item.sequencia[i]);
+      i++;
+      audio.onended = tocarProximo;
+      audio.onerror = () => {
+        // uma parte faltou. se nada tocou ainda, sintetiza a frase inteira.
+        // se ja tocou parte, apenas encerra — NAO joga o texto todo por cima.
+        if (algumTocou) proximo();
+        else fallbackSintese();
+      };
+      audio.play().then(() => { algumTocou = true; })
+                  .catch(() => { if (algumTocou) proximo(); else fallbackSintese(); });
+    };
+    tocarProximo();
+    return;
+  }
+
+  // clipe unico
+  const arq = item.chave ? engArquivoDaChave(item.chave) : null;
+  if (arq) {
+    const audio = new Audio(arq);
+    audio.onended = proximo;
+    audio.onerror = () => {
+      if (arq.endsWith(".wav")) engClipesConhecidos[item.chave] = false;
+      fallbackSintese();
+    };
+    // se o play() resolve, o proprio onended cuida do fim; so tratamos falha
+    audio.play().catch(() => {
+      if (arq.endsWith(".wav")) engClipesConhecidos[item.chave] = false;
+      fallbackSintese();
+    });
+    return;
+  }
+
+  // sem clipe: sintetiza direto (a trava concluido evita disparo duplo)
+  fallbackSintese();
+}
+
+function engSintetizar(texto, aoTerminar) {
+  if (!window.speechSynthesis) { aoTerminar(); return; }
+  const u = new SpeechSynthesisUtterance(texto);
+  if (eng.voz) u.voice = eng.voz;
+  u.lang = eng.voz ? eng.voz.lang : "pt-BR";
+  u.rate = 1.08;
+  u.pitch = 1.0;
+  u.onend = aoTerminar;
+  u.onerror = aoTerminar;
+  speechSynthesis.speak(u);
+}
+
+// toca uma sequencia de clipes de numero/posicao emendados, tipo o CrewChief:
+// ["gap_frente_intro"] + num/2_p3.wav + num/seconds.wav. Se algum faltar, cai
+// pra sintese do texto inteiro. `partes` = lista de urls de audio ja resolvidas.
+function engFalarSequencia(partes, textoFallback, prioridade = false) {
+  if (!eng.ligado) return;
+  const item = { sequencia: partes, texto: textoFallback };
+  if (prioridade) eng.fila.unshift(item); else eng.fila.push(item);
+  if (eng.fila.length > 5) eng.fila = eng.fila.slice(-5);
+  engProcessarFila();
+}
+
+// resolve o arquivo de um numero decimal (ex: 2.3 -> num/2_p3.wav)
+function engNumeroArquivo(valorSegundos) {
+  const inteiro = Math.floor(valorSegundos);
+  const dec = Math.round((valorSegundos - inteiro) * 10);
+  if (dec === 10) return ENG_AUDIO_BASE + "num/" + (inteiro + 1) + ".wav";
+  if (dec === 0) return ENG_AUDIO_BASE + "num/" + inteiro + ".wav";
+  return ENG_AUDIO_BASE + "num/" + inteiro + "_p" + dec + ".wav";
+}
+function engPosicaoArquivo(pos) {
+  return ENG_AUDIO_BASE + "num/pos" + pos + ".wav";
+}
+
+// resolve o clipe do sobrenome do piloto (voz do CrewChief), se importado
+function engArquivoNome(nomeCompleto) {
+  if (!engIndice || !engIndice.nomes_pilotos || !nomeCompleto) return null;
+  const arq = engIndice.nomes_pilotos[nomeCompleto];
+  return arq ? ENG_AUDIO_BASE + "nomes/" + arq : null;
+}
+
+// chaves cuja frase ja espera o nome DEPOIS (ex: "nova volta mais rapida de")
+const ENG_NOME_DEPOIS = new Set(["volta_rapida_rival"]);
+
+// fala um evento encaixando o nome do piloto antes ou depois da frase, se
+// tiver o clipe do nome e da frase; senao cai no texto completo (fallback).
+function engFalarComNome(nome, chaveFrase, textoFallback, prioridade = false) {
+  const nomeArq = engArquivoNome(nome);
+  const fraseArq = engArquivoDaChave(chaveFrase);
+  if (nomeArq && fraseArq) {
+    const partes = ENG_NOME_DEPOIS.has(chaveFrase)
+      ? [fraseArq, nomeArq] : [nomeArq, fraseArq];
+    engFalarSequencia(partes, textoFallback, prioridade);
+  } else {
+    engFalar(textoFallback, prioridade, chaveFrase);
+  }
+}
+
+// monta o gap: intro (clipe) + numero + "segundos" (clipe). Só usa se tiver
+// os numeros importados; senão sintetiza.
+function engFalarGap(chaveIntro, segundos, textoFallback) {
+  if (!engIndice || !engIndice.numeros || segundos >= 60) {
+    engFalar(textoFallback, false, chaveIntro);
+    return;
+  }
+  const intro = engArquivoDaChave(chaveIntro);
+  const partes = [];
+  if (intro && !intro.endsWith(".wav")) partes.push(intro);
+  partes.push(engNumeroArquivo(Math.round(segundos * 10) / 10));
+  partes.push(ENG_AUDIO_BASE + "num/seconds.wav");
+  engFalarSequencia(partes, textoFallback);
+}
+
+const posOrd = p => `P${p}`;
+const gapCurto = ms => !ms ? "" : (ms >= 60000 ? "mais de um minuto"
+  : (ms / 1000).toFixed(1).replace(".", " vírgula ") + " segundos");
+
+function engAnalisar(d) {
+  if (!d.ativo || !d.torre || !d.torre.length) {
+    // corrida/sprint acabou de encerrar (live foi limpo): usa o ultimo
+    // retrato conhecido pra anunciar o resultado, uma vez por sessao.
+    if (eng.anterior && eng.anterior.session_uid &&
+        (eng.anterior.categoria === "corrida" || eng.anterior.categoria === "sprint") &&
+        !eng.jaAvisou["fim_" + eng.anterior.session_uid]) {
+      eng.jaAvisou["fim_" + eng.anterior.session_uid] = true;
+      const meuFinal = eng.anterior.torre.find(c => c.idx === eng.anterior.player_idx);
+      if (meuFinal) {
+        if (meuFinal.pos === 1) engFalar("Vitória! Que corrida.", true, "vitoria");
+        else if (meuFinal.pos <= 3) engFalar(`Pódio! Terminamos em ${posOrd(meuFinal.pos)}.`, true, "podio");
+        else engFalar(`Corrida encerrada. Terminamos em ${posOrd(meuFinal.pos)}.`, false, "fim_corrida");
+      }
+    }
+    eng.anterior = null;
+    return;
+  }
+  // sessao trocou (ex: quali -> corrida) com o engenheiro ligado o tempo
+  // todo: esquece os avisos ja dados, senao nao repetem na sessao nova.
+  if (eng.anterior && d.session_uid && eng.anterior.session_uid !== d.session_uid) {
+    eng.jaAvisou = {};
+    eng.ultimoEventoSeq = null;
+  }
+  const ant = eng.anterior;
+  const eu = d.player_idx;
+  const meu = d.torre.find(c => c.idx === eu);
+  const porIdx = {};
+  d.torre.forEach(c => porIdx[c.idx] = c);
+  const porPos = {};
+  d.torre.forEach(c => porPos[c.pos] = c);
+
+  // largada: compara grid x posicao na volta 1, uma vez por sessao
+  if (meu && meu.grid_pos && d.volta === 1 && !eng.jaAvisou["largada"]) {
+    eng.jaAvisou["largada"] = true;
+    if (meu.pos < meu.grid_pos) {
+      engFalar(`Ótima largada! Ganhamos ${meu.grid_pos - meu.pos} posições.`, false, "largada_boa");
+    } else if (meu.pos > meu.grid_pos) {
+      engFalar("Largada ruim, perdemos posições. Vamos recuperar.", false, "largada_ruim");
+    }
+  }
+
+  // chuva chegando: olha a previsao mais proxima com chance relevante
+  if (d.previsao && d.previsao.length && !eng.jaAvisou["chuva_chegando"]) {
+    const proxima = d.previsao.find(p => p.minutos > 0 && p.chuva >= 60);
+    if (proxima) {
+      eng.jaAvisou["chuva_chegando"] = true;
+      engFalar(`Chuva chegando em ${proxima.minutos} minutos. De olho no boxe.`, false, "chuva_chegando");
+    }
+  }
+
+  // chuva de verdade comecando/parando (clima atual, nao previsao)
+  if (ant && d.clima_atual != null && ant.clima_atual != null) {
+    const chovendoAgora = d.clima_atual >= 3, chovendoAntes = ant.clima_atual >= 3;
+    if (chovendoAgora && !chovendoAntes) {
+      engFalar("Começou a chover. Cuidado com a aderência.", true, "chuva_comecou");
+    } else if (!chovendoAgora && chovendoAntes) {
+      engFalar("Parou de chover. Pista deve secar.", false, "chuva_parou");
+    }
+  }
+
+  // evento do mural (colisao, penalidade cumprida, companheiro nos boxes)
+  if (d.evento_voz && d.evento_voz.seq) {
+    if (eng.ultimoEventoSeq !== null && d.evento_voz.seq !== eng.ultimoEventoSeq) {
+      const ev = d.evento_voz;
+      if (ev.tipo === "colisao" && (ev.carro1 === d.player_idx || ev.carro2 === d.player_idx)) {
+        engFalar("Colisão! Verifica os danos.", true, "colisao");
+      } else if (ev.tipo === "penalidade_cumprida" && ev.carro1 === d.player_idx) {
+        engFalar("Penalidade cumprida.", false, "penalidade_cumprida");
+      } else if (ev.tipo === "companheiro_pit") {
+        engFalar("Nosso companheiro de equipe entrou nos boxes.", false, "companheiro_pit");
+      } else if (ev.tipo === "punicao_drive_through") {
+        engFalar("Drive-through aplicado. Cumpre assim que possível.", true, "punicao_drive_through");
+      } else if (ev.tipo === "punicao_stop_go") {
+        engFalar("Stop and go aplicado. Cumpre assim que possível.", true, "punicao_stop_go");
+      } else if (ev.tipo === "punicao_tempo") {
+        engFalar("Punição de tempo aplicada a nós.", true, "punicao_tempo");
+      } else if (ev.tipo === "desqualificado") {
+        engFalar("Fomos desqualificados da sessão.", true, "desqualificado");
+      } else if (ev.tipo === "volta_anulada") {
+        engFalar("Nossa volta foi anulada pela direção de prova.", true, "volta_anulada");
+      }
+    }
+    eng.ultimoEventoSeq = d.evento_voz.seq;
+  }
+
+  if (d.safety_car && (!ant || !ant.safety_car)) {
+    engFalar(`Atenção, ${d.safety_car} na pista. Mantenha o ritmo controlado.`, true, "safety_car");
+  }
+  if (!d.safety_car && ant && ant.safety_car) {
+    engFalar("Safety car recolhido. Corrida liberada, prepare-se.", true, "safety_car_fim");
+  }
+
+  // ultima volta (anuncia uma vez quando entra na volta final)
+  if (d.total_voltas && d.volta === d.total_voltas &&
+      ant && ant.volta !== d.volta) {
+    engFalar("Última volta. Traga o carro pra casa.", true, "ultima_volta");
+  }
+  // duas voltas pro fim
+  if (d.total_voltas && d.volta === d.total_voltas - 1 &&
+      ant && ant.volta !== d.volta) {
+    engFalar("Faltam duas voltas.", false, "duas_voltas");
+  }
+
+  if (ant) {
+    const antIdx = {};
+    ant.torre.forEach(c => antIdx[c.idx] = c);
+    const antPorPos = {};
+    ant.torre.forEach(c => antPorPos[c.pos] = c);
+
+    const lider = d.torre[0], liderAnt = ant.torre[0];
+    if (lider && liderAnt && lider.idx !== liderAnt.idx && lider.idx !== eu) {
+      engFalarComNome(lider.piloto, "novo_lider",
+        `${lider.piloto} assumiu a liderança da prova.`);
+    }
+
+    ant.torre.forEach(c => {
+      const agora = porIdx[c.idx];
+      if (!agora && c.idx !== eu) {
+        engFalarComNome(c.piloto, "abandono", `${c.piloto} está fora da corrida.`);
+      }
+    });
+
+    // volta mais rapida da sessao (compara o melhor geral antes x agora)
+    const melhorAnt = ant.torre.reduce((m, c) =>
+      c.melhor_volta_ms && (!m || c.melhor_volta_ms < m) ? c.melhor_volta_ms : m, null);
+    const melhorAgora = d.torre.reduce((best, c) =>
+      c.melhor_volta_ms && (!best || c.melhor_volta_ms < best.melhor_volta_ms) ? c : best, null);
+    if (melhorAgora && melhorAnt && melhorAgora.melhor_volta_ms < melhorAnt) {
+      if (melhorAgora.idx === eu) {
+        engFalar("Nova volta mais rápida da corrida, nossa!", false, "volta_rapida");
+      } else {
+        engFalarComNome(melhorAgora.piloto, "volta_rapida_rival",
+          `${melhorAgora.piloto} fez a volta mais rápida da corrida.`);
+      }
+    }
+
+    if (meu) {
+      const meuAnt = antIdx[eu];
+      if (meuAnt) {
+        if (meu.pos < meuAnt.pos) {
+          if (meuAnt.pos - meu.pos === 1) {
+            engFalar("Ultrapassagem! Boa.", false, "ultrapassando");
+          } else {
+            engFalar(`Boa! Subimos para ${posOrd(meu.pos)}.`, false, "subiu_posicao");
+          }
+        } else if (meu.pos > meuAnt.pos) {
+          if (meu.pos - meuAnt.pos === 1) {
+            engFalar("Fomos ultrapassados. Reage.", false, "sendo_ultrapassado");
+          } else {
+            engFalar(`Perdemos posição, agora ${posOrd(meu.pos)}. Cabeça no lugar.`, false, "perdeu_posicao");
+          }
+        }
+        if (meu.pit && !meuAnt.pit) {
+          engFalar("Entrando nos boxes. Marca de freio no cone.", false, "box_entrada");
+        }
+        if (!meu.pit && meuAnt.pit) {
+          engFalar("Saindo dos boxes, pé embaixo. Cuidado no pit lane.", false, "box_saida");
+        }
+        if (meu.punicao_s > meuAnt.punicao_s) {
+          engFalar(`Punição de ${meu.punicao_s} segundos aplicada a nós. Vamos recuperar na pista.`, true, "punicao");
+        }
+        if (meu.drs_liberado && !meuAnt.drs_liberado) {
+          engFalar("DRS liberado, pode usar.", false, "drs_liberado");
+        }
+        if (meu.bandeira !== meuAnt.bandeira) {
+          if (meu.bandeira === 3) {
+            engFalar("Bandeira amarela na nossa frente. Cuidado.", true, "bandeira_amarela");
+          } else if (meu.bandeira === 2) {
+            engFalar("Bandeira azul, deixa o carro de trás passar.", false, "bandeira_azul");
+          } else if (meu.bandeira === 1 && meuAnt.bandeira === 3) {
+            engFalar("Verde, pista livre.", false, "bandeira_verde");
+          }
+        }
+        if (meu.melhor_volta_ms && meuAnt.melhor_volta_ms &&
+            meu.melhor_volta_ms < meuAnt.melhor_volta_ms &&
+            !(melhorAgora && melhorAgora.idx === eu && melhorAgora.melhor_volta_ms < melhorAnt)) {
+          engFalar("Boa volta, nova melhor pessoal.", false, "melhor_volta");
+        }
+        if (meu.ultima_volta_ms && meu.melhor_volta_ms && meu.volta !== meuAnt.volta) {
+          const diff = meu.ultima_volta_ms - meu.melhor_volta_ms;
+          if (diff > 0 && diff <= 300) {
+            engFalar("Bom ritmo, seguindo rápido.", false, "ritmo_bom");
+          } else if (diff > 2000) {
+            engFalar("Ritmo caiu, olha os pneus e a mistura.", false, "ritmo_ruim");
+          }
+        }
+        const frenteAgora = porPos[meu.pos - 1];
+        const frenteAntes = antPorPos[meuAnt.pos - 1];
+        if (frenteAgora && frenteAntes && frenteAgora.idx === frenteAntes.idx &&
+            frenteAgora.pit && !frenteAntes.pit) {
+          engFalar("O carro da frente entrou nos boxes.", false, "rival_pit");
+        }
+      }
+      if (meu.combustivel_voltas != null && meu.combustivel_voltas <= 2 &&
+          meu.combustivel_voltas > 0 && !eng.jaAvisou["combustivel_baixo"]) {
+        eng.jaAvisou["combustivel_baixo"] = true;
+        engFalar("Combustível apertado, gerencia o ritmo.", true, "combustivel_baixo");
+      }
+      if (meu.bateria_pct != null && meu.bateria_pct <= 15 && !eng.jaAvisou["bateria_baixa"]) {
+        eng.jaAvisou["bateria_baixa"] = true;
+        engFalar("Bateria baixa, cuidado com o deploy.", false, "bateria_baixa");
+      }
+      if (meu.pos > 1 && meu.gap_frente_ms && d.volta && d.volta !== ant.volta) {
+        if (meu.gap_frente_ms < 3000) {
+          const seg = meu.gap_frente_ms / 1000;
+          engFalarGap("gap_frente_intro", seg,
+            `Gap para o carro da frente, ${gapCurto(meu.gap_frente_ms)}. Está no alcance.`);
+        }
+      }
+      const atras = porPos[meu.pos + 1];
+      if (atras && atras.gap_frente_ms && d.volta && d.volta !== ant.volta) {
+        if (atras.gap_frente_ms < 1000) {
+          engFalar("Ele está colado, empurra!", false, "empurra");
+        } else if (atras.gap_frente_ms < 3000) {
+          const seg = atras.gap_frente_ms / 1000;
+          engFalarGap("gap_tras_intro", seg,
+            `Gap pra trás, ${gapCurto(atras.gap_frente_ms)}. De olho no retrovisor.`);
+        }
+      }
+    }
+
+    d.torre.forEach(c => {
+      const chaveAsa = `asa-${c.idx}`;
+      if (c.dano_asa >= 60 && !eng.jaAvisou[chaveAsa]) {
+        eng.jaAvisou[chaveAsa] = true;
+        const quem = c.idx === eu ? "Nossa asa dianteira" : `A asa de ${c.piloto}`;
+        engFalar(`${quem} está bastante danificada.`, false, "dano_asa");
+      }
+      const chaveTraseira = `traseira-${c.idx}`;
+      if (c.dano_traseira >= 50 && !eng.jaAvisou[chaveTraseira]) {
+        eng.jaAvisou[chaveTraseira] = true;
+        const quem = c.idx === eu ? "Nossa asa traseira" : `A asa traseira de ${c.piloto}`;
+        engFalar(`${quem} está danificada.`, false, "dano_traseira");
+      }
+      const chavePiso = `piso-${c.idx}`;
+      if (c.dano_piso >= 60 && !eng.jaAvisou[chavePiso]) {
+        eng.jaAvisou[chavePiso] = true;
+        const quem = c.idx === eu ? "Nosso assoalho" : `O assoalho de ${c.piloto}`;
+        engFalar(`${quem} está danificado. Perdemos carga aerodinâmica.`, false, "dano_piso");
+      }
+      const chaveCambio = `cambio-${c.idx}`;
+      if (c.dano_cambio >= 60 && !eng.jaAvisou[chaveCambio]) {
+        eng.jaAvisou[chaveCambio] = true;
+        const quem = c.idx === eu ? "Nosso câmbio" : `O câmbio de ${c.piloto}`;
+        engFalar(`${quem} está no limite.`, false, "dano_cambio");
+      }
+      if (c.idx === eu) {
+        if (c.drs_falha && !eng.jaAvisou["drs_falha"]) {
+          eng.jaAvisou["drs_falha"] = true;
+          engFalar("Falha no DRS. Vamos correr sem ele por ora.", true, "drs_falha");
+        }
+        if (c.ers_falha && !eng.jaAvisou["ers_falha"]) {
+          eng.jaAvisou["ers_falha"] = true;
+          engFalar("Falha no ERS.", true, "ers_falha");
+        }
+      }
+      const chavePneu = `pneu-${c.idx}`;
+      if (c.pneu_desgaste >= 85 && !eng.jaAvisou[chavePneu + "-critico"]) {
+        eng.jaAvisou[chavePneu + "-critico"] = true;
+        const quem = c.idx === eu ? "Nossos pneus estão" : `Os pneus de ${c.piloto} estão`;
+        engFalar(`${quem} no limite.`, true, "pneu_critico");
+      } else if (c.pneu_desgaste >= 65 && !eng.jaAvisou[chavePneu]) {
+        eng.jaAvisou[chavePneu] = true;
+        const quem = c.idx === eu ? "Nossos pneus estão" : `Os pneus de ${c.piloto} estão`;
+        engFalar(`${quem} desgastados.`, false, "pneu_desgaste_alto");
+      }
+    });
+  }
+
+  eng.anterior = d;
+}
+
+function engToggle() {
+  eng.ligado = !eng.ligado;
+  const btn = document.getElementById("eng-btn");
+  if (eng.ligado) {
+    engCarregarIndice();
+    const vozes = engVozesDisponiveis();
+    eng.voz = vozes[0] || null;
+    eng.anterior = null;
+    eng.jaAvisou = {};
+    eng.ultimoEventoSeq = null;
+    engFalar("Rádio da equipe ativo. Boa corrida.", false, "radio_ativo");
+    if (btn) { btn.textContent = "🔊 Engenheiro ligado"; btn.setAttribute("aria-pressed", "true"); }
+  } else {
+    eng.fila = [];
+    if (window.speechSynthesis) speechSynthesis.cancel();
+    eng.falando = false;
+    if (btn) { btn.textContent = "🔇 Engenheiro"; btn.setAttribute("aria-pressed", "false"); }
+  }
+}
+
+if (window.speechSynthesis) {
+  speechSynthesis.onvoiceschanged = () => {
+    if (eng.ligado && !eng.voz) eng.voz = engVozesDisponiveis()[0] || null;
+  };
+}
+
+
+const dmgClass = v => v >= 60 ? "alto" : v >= 25 ? "med" : "ok";
+
+function weatherStrip(previsao) {
+  if (!previsao || !previsao.length) return "";
+  const molhado = previsao[0].chuva >= 50;
+  return `<div class="weather ${molhado ? "molhado" : ""}">${previsao.map(f => `
+    <div data-chuva="${f.chuva >= 50 ? "alta" : "baixa"}">
+      <div class="quando">${f.minutos === 0 ? "AGORA" : "+" + f.minutos + "min"}</div>
+      <div>${esc(f.clima)}</div>
+      <div class="chuva">chuva ${f.chuva}%</div>
+      <div style="color:var(--ink-soft)">pista ${f.pista_c}&deg;</div>
+    </div>`).join("")}</div>`;
+}
+
+async function trackMapSvg(trackId, carros) {
+  if (trackId == null || !carros || !carros.length) return "";
+  if (mapaCache.id !== trackId) {
+    try {
+      const d = await get(`/api/tracks/${trackId}/map`);
+      mapaCache = { id: trackId, pontos: d.pontos };
+    } catch {
+      mapaCache = { id: trackId, pontos: null };
+    }
+  }
+  const tracado = mapaCache.pontos;
+  if (!tracado) return "";
+
+  const todos = tracado.concat(carros.map(c => [c.x, c.z]));
+  const xs = todos.map(p => p[0]), zs = todos.map(p => p[1]);
+  const minX = Math.min(...xs), maxX = Math.max(...xs);
+  const minZ = Math.min(...zs), maxZ = Math.max(...zs);
+  const pad = 40, W = 800;
+  const escala = (W - pad * 2) / Math.max(maxX - minX, 1);
+  const H = (maxZ - minZ) * escala + pad * 2;
+  // Z cresce pro outro lado na tela, por isso o eixo vertical vem invertido
+  const px = x => pad + (x - minX) * escala;
+  const pz = z => H - pad - (z - minZ) * escala;
+
+  const linha = tracado.map(p => `${px(p[0]).toFixed(1)},${pz(p[1]).toFixed(1)}`).join(" ");
+  const dots = carros.map(c => {
+    const cor = teamColor(c.equipe, c.idx);
+    return `<circle class="car-dot" cx="${px(c.x).toFixed(1)}" cy="${pz(c.z).toFixed(1)}"
+                    r="${c.pos === 1 ? 8 : 6}" fill="${cor}"><title>${esc(c.piloto)}</title></circle>
+      <text class="car-label" x="${px(c.x).toFixed(1)}" y="${(pz(c.z) - 11).toFixed(1)}"
+            text-anchor="middle">${c.pos}</text>`;
+  }).join("");
+
+  return `<div class="trackmap">
+    <svg viewBox="0 0 ${W} ${H.toFixed(0)}" role="img" aria-label="Posicao dos carros na pista">
+      <polygon class="track-line" points="${linha}"/>${dots}
+    </svg></div>`;
+}
+
+async function renderLive() {
+  const el = document.getElementById("panel-live");
+  let d;
+  try { d = await get("/api/live"); } catch { d = { ativo:false }; }
+
+  // o engenheiro narra o que mudou desde a leitura anterior
+  engAnalisar(d);
+
+  if (!d.ativo) {
+    el.innerHTML = emptyState("Nada rolando agora. Entre numa sessao no jogo com a captura ligada e a torre aparece sozinha.");
+    return;
+  }
+
+  const quali = d.categoria === "quali";
+  const mapa = await trackMapSvg(d.track_id, d.mapa);
+
+  // no quali a referencia e a pole (melhor volta geral); na corrida e o lider
+  const poleMs = quali
+    ? Math.min(...d.torre.map(c => c.melhor_volta_ms || Infinity))
+    : 0;
+
+  const cabecalho = quali
+    ? `<th>#</th><th>Piloto</th><th class="num">Melhor volta</th>
+       <th class="num">Gap</th><th class="num hide-sm">Pneu</th>`
+    : `<th>#</th><th>Piloto</th><th>Pneu</th><th class="num hide-sm">Ultima</th>
+       <th class="num">Gap</th><th class="num hide-sm">Asa</th>
+       <th class="num hide-sm">Motor</th><th class="num hide-sm">Box</th>`;
+
+  const linha = quali
+    ? (c, i) => {
+        const gapPole = (c.melhor_volta_ms && poleMs && c.melhor_volta_ms > poleMs)
+          ? `+${((c.melhor_volta_ms - poleMs)/1000).toFixed(3)}` : (c.melhor_volta_ms ? "POLE" : "—");
+        return `<tr>
+          <td class="pos">${i + 1}</td>
+          <td><span class="team-bar" style="background:${teamColor(c.equipe, c.idx)}"></span>${esc(c.piloto)}</td>
+          <td class="num">${c.melhor_volta_ms ? lapTime(c.melhor_volta_ms) : "—"}</td>
+          <td class="num">${gapPole === "POLE" ? '<b style="color:var(--stamp)">POLE</b>' : gapPole}</td>
+          <td class="num hide-sm">${c.pit ? "BOX" : `<span class="tyre ${esc(c.pneu)}">${esc(c.pneu)}</span>`}</td>
+        </tr>`;
+      }
+    : (c) => `<tr>
+        <td class="pos">${c.pos}</td>
+        <td><span class="team-bar" style="background:${teamColor(c.equipe, c.idx)}"></span>${esc(c.piloto)}${
+          c.punicao_s ? ` <span style="color:var(--stamp)">+${c.punicao_s}s</span>` : ""}</td>
+        <td>${c.pit ? `<span class="pitting">BOX</span>` :
+             `<span class="tyre ${esc(c.pneu)}">${esc(c.pneu)}</span> <span style="color:var(--ink-soft)">${c.pneu_voltas}v</span>`}</td>
+        <td class="num hide-sm">${lapTime(c.ultima_volta_ms)}</td>
+        <td class="num">${c.pos === 1 ? "Lider" : gap(c.gap_lider_ms)}</td>
+        <td class="num hide-sm"><span class="dmg ${dmgClass(c.dano_asa||0)}">${c.dano_asa||0}%</span></td>
+        <td class="num hide-sm"><span class="dmg ${dmgClass(c.dano_motor||0)}">${c.dano_motor||0}%</span></td>
+        <td class="num hide-sm">${c.paradas}</td>
+      </tr>`;
+
+  const rotuloVolta = quali
+    ? (d.volta ? `Volta ${d.volta}` : "Classificacao")
+    : `Volta ${d.volta ?? "\u2014"}${d.total_voltas ? " / " + d.total_voltas : ""}`;
+
+  el.innerHTML = `
+    <div class="tower">
+      <div class="tower-head">
+        <h2>${esc(d.pista)}${quali ? ` <span style="font-size:16px;color:var(--stamp)">${esc(d.sessao)}</span>` : ""}</h2>
+        <span class="lapcount">${rotuloVolta}
+          <button class="btn" id="eng-btn" aria-pressed="${eng.ligado}" style="margin-left:14px;font-size:13px" onclick="engToggle()">${eng.ligado ? "🔊 Engenheiro ligado" : "🔇 Engenheiro"}</button>
+          <a href="/tv" target="_blank" class="btn" style="margin-left:8px;text-decoration:none;font-size:13px">Modo TV</a>
+        </span>
+      </div>
+      ${d.safety_car ? `<div class="sc-banner">${esc(d.safety_car)} na pista</div>` : ""}
+      ${weatherStrip(d.previsao)}
+      ${mapa}
+      <table>
+        <thead><tr>${cabecalho}</tr></thead>
+        <tbody>${d.torre.map(linha).join("")}</tbody>
+      </table>
+    </div>`;
+}
+
+/* --------------------------------------------------------------- mural */
+
+async function renderFeed() {
+  const el = document.getElementById("panel-feed");
+  const events = await get("/api/feed?limit=60");
+  el.innerHTML = (events.length
+    ? events.map(e => bulletin(e, true)).join("")
+    : emptyState("Nenhum comunicado ainda. Rode a captura e entre numa sessao no jogo."))
+    + `<div style="text-align:center;margin-top:20px">
+         <button class="btn ghost" id="btn-ia-cfg">Configurar gerador de texto</button>
+       </div>`;
+  const b = document.getElementById("btn-ia-cfg");
+  if (b) b.addEventListener("click", abrirConfigIA);
+}
+
+async function abrirConfigIA() {
+  const cfg = await get("/api/ia").catch(() => ({modo:"template"}));
+  const el = document.getElementById("panel-feed");
+  el.innerHTML = `
+    <button class="back">&larr; Voltar ao mural</button>
+    <div class="card"><h3>Gerador de texto</h3>
+      <div class="meta">Como as cronicas e entrevistas sao escritas</div></div>
+    <div class="press-aviso">
+      Seja qual for o motor, o texto e ficcao construida sobre os dados da
+      corrida. Os motores de IA recebem instrucao de nao inventar fatos, mas
+      as falas nunca sao de pilotos reais.
+    </div>
+    <div class="chart-wrap" style="display:flex;flex-direction:column;gap:12px">
+      <label>Motor
+        <select id="ia-modo" style="width:100%;margin-top:4px">
+          <option value="template">Template (offline, sem IA)</option>
+          <option value="ollama">Ollama (modelo local)</option>
+          <option value="openai">API externa (formato OpenAI)</option>
+        </select>
+      </label>
+      <div id="ia-ollama" style="display:none;flex-direction:column;gap:8px">
+        <label>Endereco do Ollama
+          <input id="ia-ollama-url" style="width:100%" placeholder="http://localhost:11434"></label>
+        <label>Modelo
+          <input id="ia-ollama-modelo" style="width:100%" placeholder="llama3.1:8b"></label>
+      </div>
+      <div id="ia-openai" style="display:none;flex-direction:column;gap:8px">
+        <label>URL base da API
+          <input id="ia-api-url" style="width:100%" placeholder="https://api.exemplo.com/v1"></label>
+        <label>Chave
+          <input id="ia-api-chave" type="password" style="width:100%" placeholder="deixe em branco pra manter a atual"></label>
+        <label>Modelo
+          <input id="ia-api-modelo" style="width:100%" placeholder="nome-do-modelo"></label>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <button class="btn" id="ia-salvar">Salvar e testar</button>
+        <span id="ia-status" class="meta"></span>
+      </div>
+    </div>`;
+
+  const inp = (id, v) => { const e = document.getElementById(id); if (e) e.value = v || ""; };
+  inp("ia-modo", cfg.modo); inp("ia-ollama-url", cfg.ollama_url);
+  inp("ia-ollama-modelo", cfg.ollama_modelo); inp("ia-api-url", cfg.api_url);
+  inp("ia-api-modelo", cfg.api_modelo);
+
+  const sync = () => {
+    const m = document.getElementById("ia-modo").value;
+    document.getElementById("ia-ollama").style.display = m === "ollama" ? "flex" : "none";
+    document.getElementById("ia-openai").style.display = m === "openai" ? "flex" : "none";
+  };
+  document.getElementById("ia-modo").addEventListener("change", sync); sync();
+  el.querySelector(".back").addEventListener("click", renderFeed);
+
+  document.getElementById("ia-salvar").addEventListener("click", async () => {
+    const st = document.getElementById("ia-status");
+    st.textContent = "Testando...";
+    const body = {
+      modo: document.getElementById("ia-modo").value,
+      ollama_url: document.getElementById("ia-ollama-url").value,
+      ollama_modelo: document.getElementById("ia-ollama-modelo").value,
+      api_url: document.getElementById("ia-api-url").value,
+      api_chave: document.getElementById("ia-api-chave").value,
+      api_modelo: document.getElementById("ia-api-modelo").value,
+    };
+    try {
+      const r = await fetch("/api/ia", { method:"POST",
+        headers:{"Content-Type":"application/json"}, body:JSON.stringify(body) });
+      const d = await r.json();
+      st.textContent = d.ok ? "OK: " + d.mensagem : "Falhou: " + d.mensagem;
+      st.style.color = d.ok ? "var(--green)" : "var(--stamp)";
+    } catch {
+      st.textContent = "Erro de conexao"; st.style.color = "var(--stamp)";
+    }
+  });
+}
+
+/* ------------------------------------------------------------ corridas */
+
+const CAT_LABEL = { treino: "Treino", quali: "Quali", sprint: "Sprint",
+                    corrida: "Corrida", outro: "Sessao" };
+const CAT_COR = { treino: "#5C5D55", quali: "#1A4FA0", sprint: "#A66A00",
+                  corrida: "#1B6337", outro: "#5C5D55" };
+
+async function renderSessions() {
+  const el = document.getElementById("panel-sessions");
+  const weekends = await get("/api/weekends");
+  if (!weekends.length) {
+    el.innerHTML = emptyState("Nenhuma sessao gravada ainda.");
+    return;
+  }
+  el.innerHTML = weekends.map((w, i) => `
+    <button class="card clickable" data-wk="${i}">
+      <h3>${esc(w.track_name || "Pista desconhecida")}</h3>
+      <div class="meta">
+        ${w.num_sessoes} ${w.num_sessoes === 1 ? "sessao" : "sessoes"}
+        ${w.vencedor ? ` · Vencedor: ${esc(w.vencedor)}` : ""}
+      </div>
+      <div class="cat-chips">
+        ${w.categorias.map(c => `<span class="chip" style="background:${CAT_COR[c] || "#5C5D55"}">${esc(CAT_LABEL[c] || c)}</span>`).join("")}
+      </div>
+    </button>`).join("");
+  el.querySelectorAll("[data-wk]").forEach(b =>
+    b.addEventListener("click", () => renderWeekend(weekends[b.dataset.wk])));
+}
+
+async function renderWeekend(w) {
+  const el = document.getElementById("panel-detail");
+  showPanel("detail");
+  // aba ativa comeca na corrida, ou na ultima sessao se nao houver corrida
+  let ativa = w.sessoes.findIndex(s => s.categoria === "corrida");
+  if (ativa < 0) ativa = w.sessoes.length - 1;
+
+  el.innerHTML = `
+    <button class="back">&larr; Voltar aos fins de semana</button>
+    <div class="card">
+      <h3>${esc(w.track_name)}</h3>
+      <div class="meta">${w.num_sessoes} ${w.num_sessoes === 1 ? "sessao" : "sessoes"} neste fim de semana</div>
+    </div>
+    <div class="wk-tabs">
+      ${w.sessoes.map((s, i) => `
+        <button class="wk-tab" data-i="${i}" aria-selected="${i === ativa}">
+          <span class="wk-dot" style="background:${CAT_COR[s.categoria] || "#5C5D55"}"></span>
+          ${esc(CAT_LABEL[s.categoria] || s.categoria)}
+        </button>`).join("")}
+    </div>
+    <div id="wk-slot"></div>`;
+
+  el.querySelector(".back").addEventListener("click", () => switchTo("sessions"));
+  const tabs = el.querySelectorAll(".wk-tab");
+  tabs.forEach(t => t.addEventListener("click", () => {
+    tabs.forEach(x => x.setAttribute("aria-selected", x === t));
+    abrirSessaoDoFimDeSemana(w.sessoes[t.dataset.i]);
+  }));
+  abrirSessaoDoFimDeSemana(w.sessoes[ativa]);
+}
+
+/* ------------------------------------------- grafico espaguete (SVG) */
+
+function positionsChart(data) {
+  if (!data.pilotos.length) return emptyState("Sem dados de posicao para esta sessao.");
+  const W = 900, H = 420, ML = 34, MR = 130, MT = 16, MB = 30;
+  const maxLap = data.voltas;
+  const maxPos = Math.max(...data.pilotos.flatMap(p => p.pontos.map(x => x.pos)));
+  const x = l => ML + (l - 1) / Math.max(maxLap - 1, 1) * (W - ML - MR);
+  const y = p => MT + (p - 1) / Math.max(maxPos - 1, 1) * (H - MT - MB);
+
+  const gridlines = Array.from({length: maxPos}, (_, i) => `
+    <line class="gridline" x1="${ML}" y1="${y(i+1)}" x2="${W-MR}" y2="${y(i+1)}"/>
+    <text class="axis-label" x="${ML-8}" y="${y(i+1)+3}" text-anchor="end">${i+1}</text>`).join("");
+
+  const lapTicks = Array.from({length: maxLap}, (_, i) => i + 1)
+    .filter(l => l === 1 || l === maxLap || l % Math.ceil(maxLap/8) === 0)
+    .map(l => `<text class="axis-label" x="${x(l)}" y="${H-10}" text-anchor="middle">${l}</text>`).join("");
+
+  const traces = data.pilotos.map((p, i) => {
+    const pts = p.pontos.map(pt => `${x(pt.volta).toFixed(1)},${y(pt.pos).toFixed(1)}`).join(" ");
+    const last = p.pontos[p.pontos.length - 1];
+    const c = teamColor(p.equipe, p.idx);
+    return `<polyline class="trace" data-idx="${p.idx}" points="${pts}" stroke="${c}"/>
+      <circle data-idx="${p.idx}" cx="${x(last.volta)}" cy="${y(last.pos)}" r="3.5" fill="${c}"/>
+      <text class="axis-label" data-idx="${p.idx}" x="${W-MR+8}" y="${y(last.pos)+3}"
+            fill="${c}" style="font-size:10px;font-weight:600">${esc(p.nome)}</text>`;
+  }).join("");
+
+  return `
+    <div class="chart-wrap">
+      <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Evolucao de posicoes por volta">
+        ${gridlines}${lapTicks}${traces}
+        <text class="axis-label" x="${(ML+W-MR)/2}" y="${H+2}" text-anchor="middle">VOLTA</text>
+      </svg>
+      <div class="legend">${data.pilotos.map(p => `
+        <button data-idx="${p.idx}" aria-pressed="false">
+          <span class="swatch" style="background:${teamColor(p.equipe, p.idx)}"></span>${esc(p.nome)}
+        </button>`).join("")}</div>
+    </div>`;
+}
+
+function wirePositionsChart(root) {
+  const svg = root.querySelector(".chart-wrap svg");
+  if (!svg) return;
+  root.querySelectorAll(".legend button").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const on = btn.getAttribute("aria-pressed") === "true";
+      btn.setAttribute("aria-pressed", String(!on));
+      svg.querySelectorAll(`.trace[data-idx="${btn.dataset.idx}"]`)
+         .forEach(t => t.classList.toggle("on", !on));
+    });
+  });
+}
+
+/* ------------------------------------------------- ritmo e stints */
+
+function paceChart(data) {
+  const pilotos = data.pilotos.filter(p => p.voltas.length);
+  if (!pilotos.length) return emptyState("Sem tempos de volta para esta sessao.");
+
+  const stints = pilotos.map(p => {
+    if (!p.stints.length) return "";
+    const fim = Math.max(...p.voltas.map(v => v.volta));
+    let inicio = 0;
+    const segs = p.stints.map(s => {
+      const ate = (s.fim === 255 || s.fim === 0) ? fim : s.fim;
+      const largura = Math.max(ate - inicio, 0);
+      inicio = ate;
+      return { pneu: s.pneu, largura, ate };
+    }).filter(s => s.largura > 0);
+    const total = segs.reduce((a, s) => a + s.largura, 0) || 1;
+    return `
+      <div class="stint-row">
+        <div class="who"><span class="team-bar" style="background:${teamColor(p.equipe, p.idx)}"></span>${esc(p.nome)}</div>
+        <div class="stint-bar">${segs.map(s => `
+          <div class="stint-seg seg-${esc(s.pneu)}" style="width:${(s.largura/total*100).toFixed(1)}%"
+               title="${esc(s.pneu)} ate a volta ${s.ate}">${s.largura >= 3 ? esc(s.pneu) : ""}</div>`).join("")}
+        </div>
+      </div>`;
+  }).join("");
+
+  // linha de tempos: so os 5 melhores, senao vira sopa
+  const top = pilotos.slice(0, 5);
+  const todos = top.flatMap(p => p.voltas.filter(v => v.ms).map(v => v.ms));
+  const lo = Math.min(...todos), hi = Math.max(...todos);
+  const maxLap = Math.max(...top.flatMap(p => p.voltas.map(v => v.volta)));
+  const W = 900, H = 300, ML = 62, MR = 130, MT = 14, MB = 28;
+  const x = l => ML + (l - 1) / Math.max(maxLap - 1, 1) * (W - ML - MR);
+  const y = ms => MT + (ms - lo) / Math.max(hi - lo, 1) * (H - MT - MB);
+
+  const ticks = [0, .25, .5, .75, 1].map(f => {
+    const ms = lo + (hi - lo) * f;
+    return `<line class="gridline" x1="${ML}" y1="${y(ms)}" x2="${W-MR}" y2="${y(ms)}"/>
+      <text class="axis-label" x="${ML-8}" y="${y(ms)+3}" text-anchor="end">${lapTime(Math.round(ms))}</text>`;
+  }).join("");
+
+  const linhas = top.map(p => {
+    const pts = p.voltas.filter(v => v.ms)
+      .map(v => `${x(v.volta).toFixed(1)},${y(v.ms).toFixed(1)}`).join(" ");
+    const c = teamColor(p.equipe, p.idx);
+    const ult = p.voltas.filter(v => v.ms).slice(-1)[0];
+    return `<polyline class="trace on" points="${pts}" stroke="${c}"/>
+      <text class="axis-label" x="${W-MR+8}" y="${y(ult.ms)+3}" fill="${c}"
+            style="font-size:10px;font-weight:600">${esc(p.nome)}</text>`;
+  }).join("");
+
+  const tabela = pilotos.map(p => `
+    <tr>
+      <td><span class="team-bar" style="background:${teamColor(p.equipe, p.idx)}"></span>${esc(p.nome)}</td>
+      <td class="hide-sm">${esc(p.equipe)}</td>
+      <td class="num">${lapTime(p.melhor_ms)}</td>
+      <td class="num">${lapTime(p.media_ms)}</td>
+      <td class="num">${p.voltas.length}</td>
+    </tr>`).join("");
+
+  return `
+    <div class="chart-wrap">
+      <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Tempo de volta dos cinco mais rapidos">
+        ${ticks}${linhas}
+        <text class="axis-label" x="${(ML+W-MR)/2}" y="${H-4}" text-anchor="middle">VOLTA</text>
+      </svg>
+    </div>
+    <div class="section-rule">Stints de pneu</div>
+    <div class="chart-wrap">${stints || emptyState("Sem dados de pneu.")}</div>
+    <div class="section-rule">Resumo de ritmo</div>
+    <table>
+      <thead><tr><th>Piloto</th><th class="hide-sm">Equipe</th>
+        <th class="num">Melhor</th><th class="num">Media</th><th class="num">Voltas</th></tr></thead>
+      <tbody>${tabela}</tbody>
+    </table>`;
+}
+
+/* ------------------------------------------------- setores e consistencia */
+
+function sectorsTable(d) {
+  if (!d.pilotos.length) return emptyState("Sem voltas validas para analisar setores.");
+  const cel = (p, n) => {
+    const v = p["s" + n];
+    if (!v) return "\u2014";
+    const roxo = p.roxo.includes(n);
+    return `<span class="${roxo ? "roxo" : ""}">${(v/1000).toFixed(3)}</span>`;
+  };
+  return `
+    <table>
+      <thead><tr>
+        <th>#</th><th>Piloto</th>
+        <th class="num">S1</th><th class="num">S2</th><th class="num">S3</th>
+        <th class="num">Melhor</th><th class="num hide-sm">Ideal</th>
+        <th class="num hide-sm">Perde</th><th class="num">Desvio</th>
+      </tr></thead>
+      <tbody>${d.pilotos.map((p, i) => `
+        <tr>
+          <td class="pos">${i+1}</td>
+          <td><span class="team-bar" style="background:${teamColor(p.equipe, p.idx)}"></span>${esc(p.nome)}</td>
+          <td class="num">${cel(p,1)}</td>
+          <td class="num">${cel(p,2)}</td>
+          <td class="num">${cel(p,3)}</td>
+          <td class="num">${lapTime(p.melhor_ms)}</td>
+          <td class="num hide-sm">${p.ideal_ms ? lapTime(p.ideal_ms) : "\u2014"}</td>
+          <td class="num hide-sm">${p.perdido_ms ? "+" + (p.perdido_ms/1000).toFixed(3) : "\u2014"}</td>
+          <td class="num">${p.desvio_ms != null ? (p.desvio_ms/1000).toFixed(3) : "\u2014"}</td>
+        </tr>`).join("")}
+      </tbody>
+    </table>
+    <p style="font-size:11px;color:var(--ink-soft);margin:10px 2px 0">
+      Roxo = melhor setor da sessao. <b>Ideal</b> junta os tres melhores setores do piloto,
+      mesmo vindos de voltas diferentes; <b>Perde</b> e quanto sobrou na mesa.
+      <b>Desvio</b> mede consistencia: menor e mais regular, considerando so voltas
+      dentro de 107% da melhor.
+    </p>`;
+}
+
+/* --------------------------------------------- momentos e estrategia */
+
+function momentsBlock(d) {
+  if (!d.momentos.length) return emptyState("Corrida tranquila: nada digno de destaque.");
+  return d.momentos.map(m => `
+    <article class="moment" data-sev="${esc(m.severity)}">
+      <div class="lap">${m.lap || "\u2014"}<small>VOLTA</small></div>
+      <div><h4>${esc(m.headline)}</h4><p>${esc(m.body)}</p></div>
+    </article>`).join("");
+}
+
+function strategyBlock(d) {
+  if (!d.movimentos.length)
+    return emptyState("Nenhuma troca de posicao claramente ligada a estrategia de parada.");
+  return `<div class="chart-wrap">${d.movimentos.map(m => `
+      <div class="strat">
+        <span class="tag ${esc(m.tipo)}">${esc(m.tipo)}</span>
+        <span><b>${esc(m.quem)}</b> sobre ${esc(m.sobre)} &mdash;
+          parou na volta ${m.volta_parada} contra ${m.volta_parada_rival} do rival,
+          subiu de P${m.posicao_antes} para P${m.posicao_depois}</span>
+      </div>`).join("")}
+    <p style="font-size:11px;color:var(--ink-soft);margin:10px 2px 0">
+      Leitura automatica: o sistema cruza a volta de cada parada com a troca de
+      posicao depois dela. Safety car, abandono e punicao tambem mexem na ordem,
+      entao trate como indicio, nao como veredito.
+    </p></div>`;
+}
+
+/* --------------------------------------------------- detalhe da corrida */
+
+let detalheAtual = null;
+
+async function abrirSessaoDoFimDeSemana(sessaoInfo) {
+  const uid = sessaoInfo.session_uid;
+  const cat = sessaoInfo.categoria;
+  const slot = document.getElementById("wk-slot");
+  slot.innerHTML = `<div class="empty">Carregando...</div>`;
+
+  const [s, pos, pace, sec, mom, est] = await Promise.all([
+    get(`/api/sessions/${uid}`),
+    get(`/api/sessions/${uid}/positions`).catch(() => ({voltas:0,pilotos:[]})),
+    get(`/api/sessions/${uid}/pace`).catch(() => ({pilotos:[]})),
+    get(`/api/sessions/${uid}/sectors`).catch(() => ({pilotos:[]})),
+    get(`/api/sessions/${uid}/highlights`).catch(() => ({momentos:[]})),
+    get(`/api/sessions/${uid}/strategy`).catch(() => ({movimentos:[]})),
+  ]);
+  detalheAtual = s;
+
+  const temResultado = s.results.length > 0;
+  const ehCorrida = cat === "corrida" || cat === "sprint";
+  const ehQuali = cat === "quali";
+
+  // cabecalho do resultado muda por categoria
+  const tituloResultado = ehQuali ? "Classificacao"
+                        : cat === "treino" ? "Tempos do treino"
+                        : "Resultado final";
+
+  // tabela: quali/treino mostram tempo em vez de pontos
+  const tabelaResultado = temResultado ? `
+    <table>
+      <thead><tr><th>#</th><th>Piloto</th><th class="hide-sm">Equipe</th>
+        ${ehCorrida ? `<th class="num">Grid</th><th class="num hide-sm">Volt</th>` : ""}
+        <th class="num">Melhor</th>${ehCorrida ? `<th class="num">Pts</th>` : ""}</tr></thead>
+      <tbody>${s.results.map(r => `
+        <tr>
+          <td class="pos">${r.position}</td>
+          <td><span class="team-bar" style="background:${teamColor(r.team_name, r.vehicle_idx)}"></span>${esc(r.driver_name)}</td>
+          <td class="hide-sm">${esc(r.team_name)}</td>
+          ${ehCorrida ? `<td class="num">${r.grid_position}</td><td class="num hide-sm">${r.num_laps}</td>` : ""}
+          <td class="num">${lapTime(r.best_lap_ms)}</td>
+          ${ehCorrida ? `<td class="num">${r.points}</td>` : ""}
+        </tr>`).join("")}
+      </tbody>
+    </table>` : emptyState(
+      cat === "treino" ? "Sessao de treino — sem classificacao formal, veja o ritmo abaixo."
+      : "Esta sessao ainda nao tem resultado final.");
+
+  // coletiva e card so pra corrida/sprint
+  const acoes = ehCorrida && temResultado ? `
+    <span style="display:flex;gap:8px">
+      <button class="btn ghost" id="btn-press">Coletiva</button>
+      <button class="btn" id="btn-card">Gerar card</button>
+    </span>` : "";
+
+  slot.innerHTML = `
+    <div class="section-rule"><span>${tituloResultado}</span>${acoes}</div>
+    <div id="press-slot"></div>
+    ${tabelaResultado}
+
+    ${ehCorrida ? `
+      <div class="section-rule">Melhores momentos</div>
+      ${momentsBlock(mom)}
+      <div class="section-rule">Estrategia</div>
+      ${strategyBlock(est)}
+      <div class="section-rule">Evolucao de posicoes</div>
+      ${positionsChart(pos)}` : ""}
+
+    <div class="section-rule">Ritmo volta a volta</div>
+    ${paceChart(pace)}
+
+    <div class="section-rule">Setores e consistencia</div>
+    ${sectorsTable(sec)}
+
+    <div class="section-rule">Comunicados (${s.events.length})</div>
+    ${s.events.length ? s.events.map(e => bulletin(e, false)).join("")
+                      : emptyState("Nenhum comunicado registrado.")}`;
+
+  wirePositionsChart(slot);
+  const btn = slot.querySelector("#btn-card");
+  if (btn) btn.addEventListener("click", () => gerarCard(s));
+  const bp = slot.querySelector("#btn-press");
+  if (bp) bp.addEventListener("click", () => togglePress(uid));
+  if (ehCorrida && temResultado) carregarPress(uid, false);
+}
+
+/* -------------------------------------------------------- coletiva */
+
+function pressHtml(d) {
+  if (!d.gerado) return "";
+  const cronica = (d.cronica || "").split("\n\n").filter(Boolean)
+    .map((p, i) => `<p class="${i === 0 ? "lead" : ""}">${esc(p)}</p>`).join("");
+  const iniciais = nome => nome.split(" ").map(x => x[0]).slice(0, 2).join("");
+  const cobertura = (d.cobertura || []).map(c => `
+    <div class="reporter" data-rep="${esc(c.id)}">
+      <div class="avatar">${esc(iniciais(c.nome))}</div>
+      <div class="quem"><b>${esc(c.nome)}</b><span>${esc(c.funcao)}</span></div>
+      <p>${esc(c.texto)}</p>
+    </div>`).join("");
+  const falas = d.entrevistas.map(e => `
+    <div class="quote">
+      <div class="who"><b>${esc(e.piloto)}</b><span class="badge">coletiva</span></div>
+      <p>${esc(e.texto)}</p>
+    </div>`).join("");
+  return `
+    <div class="press-aviso">
+      Texto gerado automaticamente a partir dos dados da corrida${
+        d.motor && d.motor !== "template" ? ` (motor: ${esc(d.motor)})` : ""}.
+      Reporteres e falas sao ficcao — os nomes nao sao de pessoas reais.
+    </div>
+    <div class="section-rule"><span>Cronica da corrida</span>
+      <button class="btn ghost" id="btn-refazer">Refazer</button></div>
+    <div class="cronica">${cronica}</div>
+    ${cobertura ? `<div class="section-rule">Cobertura</div>${cobertura}` : ""}
+    <div class="section-rule">Coletiva de imprensa</div>
+    ${falas}`;
+}
+
+async function carregarPress(uid, abrir) {
+  const slot = document.getElementById("press-slot");
+  if (!slot) return;
+  try {
+    const d = await get(`/api/sessions/${uid}/press`);
+    if (d.gerado || abrir) {
+      slot.innerHTML = pressHtml(d);
+      const rf = document.getElementById("btn-refazer");
+      if (rf) rf.addEventListener("click", () => gerarPress(uid, true));
+    }
+  } catch {}
+}
+
+async function gerarPress(uid, refazer) {
+  const slot = document.getElementById("press-slot");
+  slot.innerHTML = `<div class="empty">Gerando coletiva...</div>`;
+  try {
+    const d = await fetch(`/api/sessions/${uid}/press?refazer=${refazer ? 1 : 0}`,
+                          { method: "POST" }).then(r => r.json());
+    slot.innerHTML = pressHtml(d);
+    const rf = document.getElementById("btn-refazer");
+    if (rf) rf.addEventListener("click", () => gerarPress(uid, true));
+  } catch {
+    slot.innerHTML = `<div class="empty">Nao foi possivel gerar. A sessao tem resultado final?</div>`;
+  }
+}
+
+function togglePress(uid) {
+  const slot = document.getElementById("press-slot");
+  if (slot.innerHTML.trim()) { slot.innerHTML = ""; return; }
+  gerarPress(uid, false);
+}
+
+/* ------------------------------------------------ card de resultado PNG */
+
+function gerarCard(s) {
+  const W = 1080, H = 1350, cv = document.createElement("canvas");
+  cv.width = W; cv.height = H;
+  const c = cv.getContext("2d");
+
+  c.fillStyle = "#DCDED8"; c.fillRect(0, 0, W, H);
+  c.fillStyle = "#14140F"; c.fillRect(0, 0, W, 250);
+
+  c.fillStyle = "#DCDED8";
+  c.font = "700 100px 'Barlow Condensed', Impact, sans-serif";
+  c.fillText("RACE CONTROL", 60, 130);
+  c.font = "500 26px 'IBM Plex Mono', monospace";
+  c.fillStyle = "#A7A99F";
+  c.fillText("BOLETIM DA DIRECAO DE PROVA", 62, 178);
+
+  c.fillStyle = "#C4131A"; c.fillRect(60, 205, 120, 6);
+
+  c.fillStyle = "#14140F";
+  c.font = "700 76px 'Barlow Condensed', Impact, sans-serif";
+  c.fillText(String(s.track_name || "").toUpperCase(), 60, 350);
+  c.font = "500 24px 'IBM Plex Mono', monospace";
+  c.fillStyle = "#5C5D55";
+  c.fillText(`${s.session_label || ""}${s.total_laps ? "  ·  " + s.total_laps + " VOLTAS" : ""}`.toUpperCase(), 62, 392);
+
+  const top = s.results.slice(0, 10);
+  let y = 470;
+  top.forEach((r, i) => {
+    const alt = i % 2 === 0;
+    c.fillStyle = alt ? "#FFFFFF" : "#F3F4F0";
+    c.fillRect(60, y - 40, W - 120, 66);
+
+    c.fillStyle = teamColor(r.team_name, r.vehicle_idx);
+    c.fillRect(60, y - 40, 8, 66);
+
+    c.fillStyle = i === 0 ? "#C4131A" : "#14140F";
+    c.font = "700 50px 'Barlow Condensed', Impact, sans-serif";
+    c.textAlign = "right";
+    c.fillText(String(r.position), 145, y + 8);
+
+    c.textAlign = "left";
+    c.fillStyle = "#14140F";
+    c.font = "600 38px 'Barlow Condensed', Impact, sans-serif";
+    c.fillText(String(r.driver_name).toUpperCase(), 170, y + 5);
+
+    c.font = "400 20px 'IBM Plex Mono', monospace";
+    c.fillStyle = "#5C5D55";
+    c.fillText(String(r.team_name || "").toUpperCase(), 172, y + 30);
+
+    c.textAlign = "right";
+    c.fillStyle = "#14140F";
+    c.font = "600 36px 'Barlow Condensed', Impact, sans-serif";
+    c.fillText(`${r.points} PTS`, W - 80, y + 12);
+    c.textAlign = "left";
+
+    y += 76;
+  });
+
+  const graves = s.events.filter(e => e.severity === "grave").length;
+  c.fillStyle = "#5C5D55";
+  c.font = "400 22px 'IBM Plex Mono', monospace";
+  c.fillText(`${s.events.length} comunicados  ·  ${graves} incidentes graves`, 62, H - 60);
+
+  const nome = `race-control-${String(s.track_name||"corrida").toLowerCase().replace(/[^a-z0-9]+/g,"-")}.png`;
+  cv.toBlob(blob => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = nome; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  });
+}
+
+/* ---------------------------------------------------------- campeonato */
+
+async function renderStandings() {
+  const el = document.getElementById("panel-standings");
+  const seasons = await get("/api/seasons");
+  const ativa = seasons.find(s => s.is_active) || seasons[0];
+  const sel = el.querySelector("#sel-season");
+  const escolhida = sel ? Number(sel.value) : (ativa ? ativa.id : null);
+
+  const d = await get(`/api/standings${escolhida ? "?season_id=" + escolhida : ""}`);
+
+  el.innerHTML = `
+    <div class="toolbar">
+      <select id="sel-season">${seasons.map(s =>
+        `<option value="${s.id}" ${s.id === escolhida ? "selected" : ""}>${esc(s.name)} (${s.races} corridas)</option>`).join("")}</select>
+      <button class="btn ghost" id="btn-nova">Nova temporada</button>
+      ${escolhida !== (ativa && ativa.id) ? `<button class="btn ghost" id="btn-ativar">Tornar ativa</button>` : ""}
+    </div>
+
+    <div class="section-rule">Pilotos</div>
+    ${d.pilotos.length ? `
+      <table>
+        <thead><tr><th>#</th><th>Piloto</th><th class="hide-sm">Equipe</th>
+          <th class="num">Pts</th><th class="num">Vit</th><th class="num hide-sm">Pod</th>
+          <th class="num hide-sm">Pole</th><th class="num hide-sm">DNF</th><th class="num">Pun</th></tr></thead>
+        <tbody>${d.pilotos.map((r, i) => `
+          <tr>
+            <td class="pos">${i+1}</td>
+            <td><span class="team-bar" style="background:${teamColor(r.team_name, i)}"></span><button class="link-driver" data-driver="${esc(r.driver_name)}">${esc(r.driver_name)}</button></td>
+            <td class="hide-sm">${esc(r.team_name)}</td>
+            <td class="num">${r.points ?? 0}</td>
+            <td class="num">${r.wins ?? 0}</td>
+            <td class="num hide-sm">${r.podiums ?? 0}</td>
+            <td class="num hide-sm">${r.poles ?? 0}</td>
+            <td class="num hide-sm">${r.dnf ?? 0}</td>
+            <td class="num">${r.penalties ?? 0}</td>
+          </tr>`).join("")}
+        </tbody>
+      </table>` : emptyState("Nenhuma corrida concluida nesta temporada ainda.")}
+
+    <div class="section-rule">Construtores</div>
+    ${d.equipes.length ? `
+      <table>
+        <thead><tr><th>#</th><th>Equipe</th><th class="num">Pts</th>
+          <th class="num">Vit</th><th class="num">Pod</th></tr></thead>
+        <tbody>${d.equipes.map((r, i) => `
+          <tr>
+            <td class="pos">${i+1}</td>
+            <td><span class="team-bar" style="background:${teamColor(r.team_name, i)}"></span>${esc(r.team_name)}</td>
+            <td class="num">${r.points ?? 0}</td>
+            <td class="num">${r.wins ?? 0}</td>
+            <td class="num">${r.podiums ?? 0}</td>
+          </tr>`).join("")}
+        </tbody>
+      </table>` : ""}`;
+
+  el.querySelectorAll(".link-driver").forEach(b =>
+    b.addEventListener("click", () => renderDriver(b.dataset.driver)));
+  el.querySelector("#sel-season").addEventListener("change", renderStandings);
+  el.querySelector("#btn-nova").addEventListener("click", async () => {
+    const nome = prompt("Nome da nova temporada:", `Temporada ${seasons.length + 1}`);
+    if (!nome) return;
+    await fetch("/api/seasons", {
+      method: "POST", headers: {"Content-Type":"application/json"},
+      body: JSON.stringify({ name: nome }),
+    });
+    renderStandings(); boot();
+  });
+  const ativar = el.querySelector("#btn-ativar");
+  if (ativar) ativar.addEventListener("click", async () => {
+    await fetch(`/api/seasons/${escolhida}/activate`, { method: "POST" });
+    renderStandings(); boot();
+  });
+}
+
+/* ---------------------------------------------------------- recordes */
+
+async function renderRecords() {
+  const el = document.getElementById("panel-records");
+  const d = await get("/api/records");
+  const h = d.destaques;
+
+  const destaque = (titulo, valor, sub) => !valor ? "" : `
+    <div class="card">
+      <div class="meta">${esc(titulo)}</div>
+      <h3>${esc(valor)}</h3>
+      ${sub ? `<div class="meta">${esc(sub)}</div>` : ""}
+    </div>`;
+
+  el.innerHTML = `
+    <div class="section-rule">Destaques</div>
+    ${destaque("Mais vitorias", h.mais_vitorias && h.mais_vitorias.driver_name,
+               h.mais_vitorias && `${h.mais_vitorias.total} vitorias`)}
+    ${destaque("Maior recuperacao numa corrida",
+               h.maior_recuperacao && h.maior_recuperacao.driver_name,
+               h.maior_recuperacao && `${h.maior_recuperacao.ganho} posicoes ganhas em ${h.maior_recuperacao.track_name}`)}
+    ${destaque("Corrida mais agitada", h.corrida_mais_agitada && h.corrida_mais_agitada.track_name,
+               h.corrida_mais_agitada && `${h.corrida_mais_agitada.total} incidentes`)}
+    ${destaque("Mais punicoes", h.mais_punicoes && h.mais_punicoes.driver_name,
+               h.mais_punicoes && `${h.mais_punicoes.total} punicoes no total`)}
+    ${!h.mais_vitorias && !h.maior_recuperacao ? emptyState("Corra algumas etapas e os recordes aparecem aqui.") : ""}
+
+    <div class="section-rule">Volta mais rapida por pista</div>
+    ${d.voltas_por_pista.length ? `
+      <table>
+        <thead><tr><th>Pista</th><th>Piloto</th><th class="num">Tempo</th></tr></thead>
+        <tbody>${d.voltas_por_pista.map(r => `
+          <tr>
+            <td>${esc(r.track_name)}</td>
+            <td>${esc(r.piloto || "\u2014")}</td>
+            <td class="num">${lapTime(r.melhor_ms)}</td>
+          </tr>`).join("")}
+        </tbody>
+      </table>` : emptyState("Nenhuma volta valida gravada ainda.")}`;
+}
+
+/* ------------------------------------------------------ perfil do piloto */
+
+async function renderDriver(nome) {
+  const el = document.getElementById("panel-driver");
+  el.innerHTML = `<div class="empty">Carregando...</div>`;
+  showPanel("driver");
+
+  const d = await get(`/api/drivers/${encodeURIComponent(nome)}`);
+  const r = d.resumo;
+
+  if (!r) {
+    el.innerHTML = `<button class="back">&larr; Voltar</button>
+      ${emptyState("Este piloto ainda nao tem corrida nesta temporada.")}`;
+    el.querySelector(".back").addEventListener("click", () => switchTo("standings"));
+    return;
+  }
+
+  const bloco = (rot, val, sufixo) => `
+    <div><div class="rot">${esc(rot)}</div>
+      <div class="val">${val ?? "\u2014"}${sufixo ? `<small>${esc(sufixo)}</small>` : ""}</div></div>`;
+
+  // evolucao de pontos: barra simples, uma por etapa
+  const maxPts = Math.max(...d.evolucao.map(e => e.pontos), 1);
+  const evolucao = d.evolucao.map(e => `
+    <div class="stint-row">
+      <div class="who">${esc(e.pista)}</div>
+      <div class="stint-bar" style="background:#F0F1ED">
+        <div style="width:${(e.pontos/maxPts*100).toFixed(1)}%;background:var(--ink);
+                    display:flex;align-items:center;justify-content:flex-end;
+                    color:#fff;font-size:11px;padding-right:6px">${e.pontos}</div>
+      </div>
+    </div>`).join("");
+
+  el.innerHTML = `
+    <button class="back">&larr; Voltar para o campeonato</button>
+    <div class="card">
+      <h3>${esc(d.piloto)}</h3>
+      <div class="meta">${esc(r.equipe)} &middot; ${r.corridas} ${r.corridas === 1 ? "corrida" : "corridas"} nesta temporada</div>
+    </div>
+
+    <div class="stats">
+      ${bloco("Pontos", r.pontos)}
+      ${bloco("Vitorias", r.vitorias)}
+      ${bloco("Podios", r.podios)}
+      ${bloco("Poles", r.poles)}
+      ${bloco("Melhor resultado", r.melhor_resultado ? "P" + r.melhor_resultado : null)}
+      ${bloco("Grid medio", r.grid_medio)}
+      ${bloco("Chegada media", r.chegada_media)}
+      ${bloco("Ganho medio", r.ganho_medio != null ? (r.ganho_medio > 0 ? "+" + r.ganho_medio : r.ganho_medio) : null, " pos")}
+      ${bloco("Punicoes", r.punicoes)}
+      ${bloco("Abandonos", r.abandonos)}
+    </div>
+
+    <div class="section-rule">Pontos acumulados</div>
+    <div class="chart-wrap">${evolucao}</div>
+
+    <div class="section-rule">Etapa a etapa</div>
+    <table>
+      <thead><tr><th>Pista</th><th class="num">Grid</th><th class="num">Chegada</th>
+        <th class="num">Ganho</th><th class="num hide-sm">Melhor volta</th>
+        <th class="num hide-sm">Paradas</th><th class="num">Pts</th></tr></thead>
+      <tbody>${d.corridas.map(c => {
+        const ganho = (c.grid_position && c.position) ? c.grid_position - c.position : null;
+        const cor = ganho > 0 ? "var(--green)" : ganho < 0 ? "var(--stamp)" : "var(--ink-soft)";
+        return `<tr>
+          <td>${esc(c.track_name)}</td>
+          <td class="num">${c.grid_position || "\u2014"}</td>
+          <td class="num"><b>${c.position ? "P" + c.position : esc(c.result_status)}</b></td>
+          <td class="num" style="color:${cor}">${ganho == null ? "\u2014" : (ganho > 0 ? "+" + ganho : ganho)}</td>
+          <td class="num hide-sm">${lapTime(c.best_lap_ms)}</td>
+          <td class="num hide-sm">${c.num_pit_stops}</td>
+          <td class="num">${c.points}</td>
+        </tr>`;
+      }).join("")}</tbody>
+    </table>`;
+
+  el.querySelector(".back").addEventListener("click", () => switchTo("standings"));
+}
+
+/* -------------------------------------------------------------- rotas */
+
+function showPanel(name) {
+  ["live","feed","sessions","standings","records","detail","driver"].forEach(p =>
+    document.getElementById("panel-" + p).hidden = p !== name);
+}
+
+function switchTo(view) {
+  document.querySelectorAll(".tab").forEach(t =>
+    t.setAttribute("aria-selected", String(t.dataset.view === view)));
+  showPanel(view);
+  clearInterval(liveTimer); liveTimer = null;
+  if (view === "live") {
+    renderLive();
+    liveTimer = setInterval(renderLive, 1500);
+  } else {
+    ({ feed:renderFeed, sessions:renderSessions,
+       standings:renderStandings, records:renderRecords })[view]();
+  }
+}
+
+document.querySelectorAll(".tab").forEach(t =>
+  t.addEventListener("click", () => switchTo(t.dataset.view)));
+
+async function boot() {
+  try {
+    const [sessions, seasons, live] = await Promise.all([
+      get("/api/sessions"), get("/api/seasons"), get("/api/live"),
+    ]);
+    const ativa = seasons.find(s => s.is_active);
+    document.getElementById("stat-season").textContent = ativa ? ativa.name : "—";
+    document.getElementById("stat-sessions").textContent = `${sessions.length} sessoes`;
+    const tabLive = document.querySelector('.tab[data-view="live"]');
+    if (live.ativo) {
+      document.getElementById("stat-live").innerHTML =
+        `<span class="on-air"><span class="live-dot"></span>${esc(live.pista)} ao vivo</span>`;
+      tabLive.innerHTML = `<span class="live-dot"></span>Ao vivo`;
+    } else {
+      document.getElementById("stat-live").textContent = "";
+      tabLive.textContent = "Ao vivo";
+    }
+  } catch {
+    document.getElementById("stat-sessions").textContent = "API offline";
+  }
+}
+
+boot();
+setInterval(boot, 10000);
+renderFeed();
+</script>
+</body>
+</html>

@@ -1,0 +1,129 @@
+import { useEffect, useState } from "react";
+import type { AppCtx } from "../App";
+import { API, get, post, put, type Settings, type TelemetryStatus } from "../lib/api";
+import { native } from "../lib/native";
+import { useAutoFocus } from "../lib/nav";
+
+export default function SettingsPage({ ctx }: { ctx: AppCtx }) {
+  const [s, setS] = useState<Settings | null>(null);
+  const [tele, setTele] = useState<TelemetryStatus | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [pasta, setPasta] = useState<string | null>(null);
+  useAutoFocus(!!s);
+
+  const carregar = async () => {
+    setS(await get<Settings>("/api/system/settings"));
+    setTele(await get<TelemetryStatus>("/api/system/telemetry"));
+  };
+  useEffect(() => {
+    carregar();
+    native.dataDir().then(setPasta);
+  }, [ctx.gameRunning]);
+
+  const salvar = async (patch: Partial<Settings>) => {
+    const novo = await put<Settings>("/api/system/settings", patch);
+    setS(novo);
+    if (patch.overlay_ativo !== undefined) native.setOverlayEnabled(novo.overlay_ativo === "1");
+  };
+
+  const configurar = async () => {
+    setErro(null);
+    setMsg(null);
+    try {
+      const r = await post<{ mensagem: string }>("/api/system/telemetry/configure");
+      setMsg(r.mensagem);
+      carregar();
+    } catch (e) {
+      setErro((e as Error).message);
+    }
+  };
+
+  if (!s) return null;
+  const sim = (v: string) => v === "1";
+
+  return (
+    <>
+      <div className="eyebrow">Configurações</div>
+      <h1 className="display page-title">Box</h1>
+
+      <div className="grid-2">
+        <div className="panel">
+          <h2 className="section" style={{ marginTop: 0 }}>Telemetria do F1 25</h2>
+          {tele && (
+            <>
+              <p>
+                <span className={tele.ok ? "ok-text" : "error"}>{tele.mensagem}</span>
+              </p>
+              {tele.caminho && <p className="muted" style={{ fontSize: 12, wordBreak: "break-all" }}>{tele.caminho}</p>}
+              {tele.pendente && Object.keys(tele.pendente).length > 0 && (
+                <table className="tbl" style={{ marginBottom: 14 }}>
+                  <thead><tr><th>Opção</th><th>Hoje</th><th>Precisa</th></tr></thead>
+                  <tbody>
+                    {Object.entries(tele.pendente).map(([k, v]) => (
+                      <tr key={k}><td>{k}</td><td>{v.atual}</td><td>{v.desejado}</td></tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+              <div className="row">
+                <button className="btn primary" data-nav onClick={configurar} disabled={!tele.config_encontrada || tele.ok}>
+                  Configurar automaticamente
+                </button>
+                <button className="btn" data-nav onClick={carregar}>Verificar de novo</button>
+              </div>
+              {tele.jogo_aberto && <p className="muted">Feche o jogo para o Paddock ajustar o arquivo.</p>}
+            </>
+          )}
+          {msg && <p className="ok-text">{msg}</p>}
+          {erro && <p className="error">{erro}</p>}
+          <p className="muted" style={{ fontSize: 12, lineHeight: 1.6 }}>
+            Pelo menu do jogo: Opções › Configurações › Telemetria. UDP ligado, Broadcast desligado, IP 127.0.0.1,
+            porta {s.udp_porta}, taxa 20Hz e formato <b>2025</b> (mesmo com o pacote 2026). No PS5/Xbox, use o IP
+            deste PC.
+          </p>
+          <div className="field">
+            <label>Porta UDP (reinicie o app ao mudar)</label>
+            <input
+              className="input"
+              data-nav
+              type="number"
+              value={s.udp_porta}
+              onChange={(e) => setS({ ...s, udp_porta: e.target.value })}
+              onBlur={() => salvar({ udp_porta: s.udp_porta })}
+            />
+          </div>
+        </div>
+
+        <div className="panel">
+          <h2 className="section" style={{ marginTop: 0 }}>Overlay no jogo</h2>
+          <p className="muted" style={{ lineHeight: 1.6 }}>
+            Painel transparente por cima do F1 25 com posição, desafios da etapa e conquistas. Aparece sozinho
+            quando o jogo abre. Atalho: <span className="key">Ctrl+Shift+O</span>. Use o jogo em{" "}
+            <b>tela cheia sem borda</b>: em tela cheia exclusiva o Windows não deixa nada por cima.
+          </p>
+          <div className="row">
+            <button className={`btn ${sim(s.overlay_ativo) ? "primary" : ""}`} data-nav onClick={() => salvar({ overlay_ativo: sim(s.overlay_ativo) ? "0" : "1" })}>
+              Overlay {sim(s.overlay_ativo) ? "ligado" : "desligado"}
+            </button>
+            <button className="btn" data-nav onClick={() => native.toggleOverlay()}>Mostrar/esconder agora</button>
+          </div>
+
+          <h2 className="section">Race Control</h2>
+          <p className="muted">O painel completo do Race Control (boletim, mapa ao vivo, coletiva, modo TV) continua disponível.</p>
+          <div className="row">
+            <button className="btn" data-nav onClick={() => native.openUrl(`${API}/`)}>Abrir Race Control</button>
+            <button className="btn" data-nav onClick={() => native.openUrl(`${API}/tv`)}>Modo TV</button>
+          </div>
+
+          <h2 className="section">Testes</h2>
+          <button className={`btn ${sim(s.aceitar_circuito_teste) ? "primary" : ""}`} data-nav onClick={() => salvar({ aceitar_circuito_teste: sim(s.aceitar_circuito_teste) ? "0" : "1" })}>
+            Simulador conta na carreira: {sim(s.aceitar_circuito_teste) ? "sim" : "não"}
+          </button>
+          <p className="muted" style={{ fontSize: 12 }}>Liga corridas do simulador do Race Control (Circuito de Teste) a etapa atual. Deixe desligado no uso normal.</p>
+          {pasta && <p className="muted" style={{ fontSize: 12, wordBreak: "break-all" }}>Dados em: {pasta}</p>}
+        </div>
+      </div>
+    </>
+  );
+}
