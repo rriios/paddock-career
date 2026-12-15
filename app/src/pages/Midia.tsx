@@ -9,6 +9,8 @@ import {
   type HallAll,
   type Press,
   type PressList,
+  type Relacao,
+  type Repercussao,
   type SocialFeed,
   type SocialPost,
   type Tom,
@@ -87,6 +89,8 @@ export function Coletiva({ ctx }: { ctx: AppCtx }) {
       <div>
         {p ? (
           <SalaDeImprensa p={p} onResponder={responder} onPular={pular} />
+        ) : dados.historico[0]?.repercussao ? (
+          <RepercussaoPanel h={dados.historico[0]} r={dados.historico[0].repercussao} />
         ) : (
           <div className="panel">
             <h2 className="section" style={{ marginTop: 0 }}>Sala de imprensa vazia</h2>
@@ -145,7 +149,91 @@ export function Coletiva({ ctx }: { ctx: AppCtx }) {
             saem só do que aconteceu na corrida; jornalistas e veículos são fictícios.
           </p>
         </div>
+        <Relacoes lista={dados.relacoes} />
+        <div className="panel" style={{ marginTop: 16 }}>
+          <h2 className="section" style={{ marginTop: 0 }}>Sala de imprensa</h2>
+          {dados.jornalistas.map((j) => (
+            <div key={j.nome} className="row" style={{ justifyContent: "space-between", fontSize: 14, padding: "4px 0" }}>
+              <span><b>{j.nome}</b> <span className="muted">· {j.veiculo}</span></span>
+              <span className="tag">{ESPEC[j.especialidade] ?? j.especialidade}</span>
+            </div>
+          ))}
+        </div>
       </div>
+    </div>
+  );
+}
+
+const ESPEC: Record<string, string> = {
+  tecnica: "Técnica",
+  campeonato: "Campeonato",
+  mercado: "Mercado",
+  bastidor: "Bastidores",
+};
+
+const EFEITO: Record<string, string> = {
+  atrito: "Atrito aberto",
+  encerrado: "Polêmica encerrada",
+  interesse: "Interesse aquecido",
+  lealdade: "Lealdade declarada",
+};
+
+function RepercussaoPanel({ h, r }: { h: Press; r: Repercussao }) {
+  return (
+    <div className="panel press-room">
+      <div className="eyebrow">Repercussão · Etapa {h.round} · {h.gp_name}</div>
+      <div className="stat-cards" style={{ gridTemplateColumns: "repeat(3, 1fr)", marginTop: 10 }}>
+        <div className="stat-card">
+          <b style={{ color: r.reputacao >= 0 ? "var(--ok)" : "var(--fail)" }}>{sinal(r.reputacao)}</b>
+          <span>Reputação</span>
+        </div>
+        <div className="stat-card">
+          <b style={{ color: r.seguidores >= 0 ? "var(--ok)" : "var(--fail)" }}>
+            {r.seguidores >= 0 ? "+" : ""}{compacto(r.seguidores)}
+          </b>
+          <span>Seguidores</span>
+        </div>
+        <div className="stat-card"><b>{r.posts}</b><span>Reações nas redes</span></div>
+      </div>
+      {r.manchetes.length > 0 && (
+        <>
+          <h2 className="section">Virou notícia</h2>
+          {r.manchetes.map((m) => <div key={m} className="press-qa">📰 {m}</div>)}
+        </>
+      )}
+      {r.relacoes.length > 0 && (
+        <>
+          <h2 className="section">Relações</h2>
+          {r.relacoes.map((x, i) => (
+            <div key={i} className="press-qa">
+              <b>{x.alvo}</b> · {EFEITO[x.efeito] ?? x.efeito}
+              {x.intensidade && x.intensidade > 1 ? ` (${x.intensidade}ª vez)` : ""}
+            </div>
+          ))}
+        </>
+      )}
+      <p className="muted" style={{ fontSize: 12, marginTop: 12 }}>A próxima coletiva abre quando a corrida da etapa terminar.</p>
+    </div>
+  );
+}
+
+function Relacoes({ lista }: { lista: Relacao[] }) {
+  if (!lista.length) return null;
+  return (
+    <div className="panel" style={{ marginTop: 16 }}>
+      <h2 className="section" style={{ marginTop: 0 }}>Relações no paddock</h2>
+      {lista.map((x) => (
+        <div key={x.id} className="row" style={{ justifyContent: "space-between", fontSize: 14, padding: "4px 0" }}>
+          <span>
+            <b>{x.alvo}</b> <span className="muted">· desde a etapa {x.round_inicio}</span>
+          </span>
+          <span className={`tag rel ${x.status} i${Math.min(x.intensidade, 3)}`}>{x.estado}</span>
+        </div>
+      ))}
+      <p className="muted" style={{ fontSize: 12, marginTop: 8, lineHeight: 1.5 }}>
+        Provocar alguém na coletiva ou nas redes abre um atrito: ele responde, a imprensa cobra a réplica e o duelo real
+        na pista vira assunto. Uma resposta diplomática encerra.
+      </p>
     </div>
   );
 }
@@ -223,6 +311,7 @@ const AUTOR: Record<SocialPost["tipo_autor"], string> = {
   jornalista: "Imprensa",
   equipe: "Equipe",
   piloto: "Piloto",
+  jogador: "Você",
 };
 
 function iniciais(nome: string) {
@@ -284,9 +373,22 @@ export function Redes({ ctx }: { ctx: AppCtx }) {
   const c = ctx.active!;
   const [feed, setFeed] = useState<SocialFeed | null>(null);
   const [filtro, setFiltro] = useState<string>("");
+  const [enviando, setEnviando] = useState(false);
+  const carregar = () => get<SocialFeed>(`/api/careers/${c.id}/social`).then(setFeed);
   useEffect(() => {
-    get<SocialFeed>(`/api/careers/${c.id}/social`).then(setFeed);
+    carregar();
   }, [c.id, c.updated_at]);
+  const postar = async (opcao: string) => {
+    setEnviando(true);
+    try {
+      const r = await post<{ delta: number }>(`/api/careers/${c.id}/social/post`, { opcao });
+      ctx.toast(`Post publicado: ${r.delta >= 0 ? "+" : ""}${compacto(r.delta)} seguidores`);
+      await carregar();
+    } catch (e) {
+      ctx.toast((e as Error).message);
+    }
+    setEnviando(false);
+  };
   if (!feed) return null;
   const posts = feed.posts.filter((p) => !filtro || p.tipo_autor === filtro || p.hashtags.split(" ").includes(filtro));
   const ultimo = feed.historico[feed.historico.length - 1];
@@ -294,8 +396,25 @@ export function Redes({ ctx }: { ctx: AppCtx }) {
   return (
     <div className="grid-2" style={{ gridTemplateColumns: "1.6fr 1fr" }}>
       <div>
+        {feed.meu_post && (
+          <div className="panel meu-post">
+            <div className="eyebrow">Seu post sobre o {feed.meu_post.gp}</div>
+            <div className="press-options">
+              {feed.meu_post.opcoes.map((o) => (
+                <button key={o.id} className={`press-option ${o.id === "provocar" ? "polemica" : ""}`} data-nav
+                  disabled={enviando} onClick={() => postar(o.id)}>
+                  <span className="tag">Alcance {o.alcance}</span>
+                  <span>{o.texto}</span>
+                </button>
+              ))}
+            </div>
+            <p className="muted" style={{ fontSize: 12, margin: "8px 0 0" }}>
+              Um post por etapa. Provocar rende mais seguidores, mas abre um atrito que volta na próxima corrida.
+            </p>
+          </div>
+        )}
         <div className="news-filters">
-          {[["", "Tudo"], ["fa", "Torcida"], ["jornalista", "Imprensa"], ["piloto", "Pilotos"], ["equipe", "Equipes"]].map(
+          {[["", "Tudo"], ["jogador", "Você"], ["fa", "Torcida"], ["jornalista", "Imprensa"], ["piloto", "Pilotos"], ["equipe", "Equipes"]].map(
             ([id, nome]) => (
               <button key={id} data-nav className={`btn ${filtro === id ? "primary" : ""}`} onClick={() => setFiltro(id)}>
                 {nome}
@@ -327,7 +446,7 @@ export function Redes({ ctx }: { ctx: AppCtx }) {
             <div className="stat-card"><b>{compacto(feed.perfil.seguidores)}</b><span>Seguidores</span></div>
             <div className="stat-card">
               <b style={{ color: (ultimo?.delta ?? 0) >= 0 ? "var(--ok)" : "var(--fail)" }}>
-                {ultimo ? sinal(ultimo.delta) : "0"}
+                {ultimo ? `${ultimo.delta >= 0 ? "+" : ""}${compacto(ultimo.delta)}` : "0"}
               </b>
               <span>Última variação</span>
             </div>
@@ -346,6 +465,20 @@ export function Redes({ ctx }: { ctx: AppCtx }) {
               </tbody>
             </table>
           )}
+        </div>
+
+        <div className="panel" style={{ marginTop: 16 }}>
+          <div className="row" style={{ justifyContent: "space-between" }}>
+            <h2 className="section" style={{ margin: 0 }}>Termômetro da torcida</h2>
+            <b>{feed.termometro.rotulo}</b>
+          </div>
+          <div className="termo"><div className="termo-fill" style={{ width: `${feed.termometro.atual}%` }} /></div>
+          <div className="termo-serie">
+            {feed.termometro.por_etapa.slice(-12).map((e) => (
+              <div key={e.round} title={`Etapa ${e.round}: ${e.valor}/100`} style={{ height: `${Math.max(6, e.valor)}%` }} />
+            ))}
+          </div>
+          <p className="muted" style={{ fontSize: 12, margin: "6px 0 0" }}>Humor dos posts de torcedores e páginas, etapa a etapa (0 a 100).</p>
         </div>
 
         {feed.em_alta.length > 0 && (
@@ -384,6 +517,7 @@ const ICONE: Record<string, string> = {
   equipe: "⇄",
   titulo: "🏆",
   frase: "❝",
+  premio: "🎖",
 };
 
 export function HallDaFama({ ctx }: { ctx: AppCtx }) {
@@ -425,6 +559,7 @@ function HallCarreira({ h }: { h: Hall }) {
         <div className="stat-card"><b>{t.pontos}</b><span>Pontos</span></div>
         <div className="stat-card"><b>{t.corridas}</b><span>Corridas</span></div>
         <div className="stat-card"><b>{t.temporadas}</b><span>Temporadas</span></div>
+        <div className="stat-card hall-gold"><b>{t.premios}</b><span>Prêmios da gala</span></div>
       </div>
 
       <div className="grid-2" style={{ gridTemplateColumns: "1.4fr 1fr" }}>
@@ -443,6 +578,7 @@ function HallCarreira({ h }: { h: Hall }) {
                       {s.equipe}
                       {s.campeao && " 🏆"}
                       {!s.terminada && <span className="tag">em andamento</span>}
+                      {s.premios.length > 0 && <div className="muted" style={{ fontSize: 12 }}>🎖 {s.premios.join(", ")}</div>}
                     </td>
                     <td className="num">{s.posicao ? `P${s.posicao}` : "-"}</td>
                     <td>{s.vitorias}</td>

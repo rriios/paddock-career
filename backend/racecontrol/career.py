@@ -26,6 +26,7 @@ import time
 from . import appendix as ap
 from . import buttons
 from . import career_data as cd
+from . import cerimonia
 from . import coletiva
 from . import engineer
 from . import news
@@ -125,8 +126,8 @@ CREATE TABLE IF NOT EXISTS paddock_settings (
 """
 
 # coletiva e redes sociais
-_TABELAS_MIDIA = ("career_press", "career_press_q", "career_social_posts",
-                  "career_social_followers")
+_TABELAS_MIDIA = ("career_press", "career_press_q", "career_feuds",
+                  "career_social_posts", "career_social_followers", "career_ceremony")
 
 PONTUAVEIS = ("corrida", "sprint")
 LIGAVEIS = ("corrida", "sprint", "quali")
@@ -140,6 +141,7 @@ def init(conn: sqlite3.Connection):
     news.init(conn)
     season.init(conn)
     coletiva.init(conn)
+    cerimonia.init(conn)
     social.init(conn)
 
 
@@ -361,9 +363,10 @@ def calendar(conn, career_id: int) -> list[dict]:
 
 # ------------------------------------------------------------ campeonato
 
-def standings(conn, career_id: int) -> dict:
+def standings(conn, career_id: int, ate_round: int | None = None) -> dict:
     """Campeonato da carreira: so as sessoes ligadas (+ resultados manuais
-    do jogador). O piloto do jogador aparece com o nome da carreira."""
+    do jogador). O piloto do jogador aparece com o nome da carreira.
+    ate_round: tabela como estava depois daquela etapa."""
     c = _one(conn, "SELECT * FROM careers WHERE id = ?", (career_id,))
     if not c:
         raise KeyError("carreira não existe")
@@ -372,8 +375,9 @@ def standings(conn, career_id: int) -> dict:
                              FROM career_sessions cs
                              JOIN sessions s ON s.session_uid = cs.session_uid
                              WHERE cs.career_id = ? AND cs.round IS NOT NULL
+                               AND cs.round <= ?
                                AND cs.categoria IN ('corrida', 'sprint')""",
-                    (career_id,))
+                    (career_id, ate_round if ate_round is not None else 10_000))
     pilotos: dict[str, dict] = {}
     equipes: dict[str, dict] = {}
 
@@ -403,8 +407,9 @@ def standings(conn, career_id: int) -> dict:
             add(nome, equipe, s["categoria"], r["position"], dnf, is_player)
 
     for r in _rows(conn, "SELECT * FROM career_results WHERE career_id = ? "
-                         "AND source = 'manual' AND kind IN ('corrida', 'sprint')",
-                   (career_id,)):
+                         "AND source = 'manual' AND kind IN ('corrida', 'sprint') "
+                         "AND round <= ?",
+                   (career_id, ate_round if ate_round is not None else 10_000)):
         if (r["round"], r["kind"]) in rounds_telemetria:
             continue
         add(c["driver_name"], c["team_name"], r["kind"], r["position"], r["dnf"], True)
@@ -982,6 +987,8 @@ def _fechar_etapa(conn, cid: int, rnd: int, corrida: dict | None,
         social.ao_fechar_etapa(conn, cid, rnd, tabela)
         if coletiva.ao_fechar_etapa(conn, cid, rnd, tabela):
             eventos.append({"tipo": "coletiva", "round": rnd})
+    if cerimonia.gerar(conn, cid):
+        eventos.append({"tipo": "cerimonia"})
     return eventos
 
 
@@ -1018,6 +1025,7 @@ def skip_round(conn, cid: int, rnd: int):
     _avancar(conn, cid)
     _conferir_conquistas(conn, cid, rnd)
     news.ao_fechar_etapa(conn, cid, rnd, standings(conn, cid))
+    cerimonia.gerar(conn, cid)
 
 
 def manual_result(conn, cid: int, rnd: int, data: dict) -> list[dict]:
@@ -1197,6 +1205,8 @@ def overlay(conn, live: dict) -> dict:
         "noticias_urgentes": news.urgentes_recentes(conn, cid),
         "rival": _rival_overlay(conn, cid, live, jogador),
         "coletiva_pendente": _coletiva_resumo(conn, cid),
+        "cerimonia_pendente": bool(c["finished"]) and not
+        (cerimonia.status(conn, cid) or {}).get("vista", False),
     }
 
 

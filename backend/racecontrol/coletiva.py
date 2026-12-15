@@ -2,9 +2,12 @@
 
 Quando a corrida de uma etapa fecha, a imprensa (jornalistas ficticios dos
 veiculos do Paddock) prepara ate 3 perguntas. As perguntas saem so do que foi
-capturado ou lancado pelo jogador: posicao, grid, punicoes, duelo com o
-companheiro, campeonato, rumores abertos sobre o jogador e o rival da
-temporada (quando o modulo `season` existe).
+capturado ou lancado pelo jogador: posicao, grid, pole, volta mais rapida,
+punicoes, duelo com o companheiro, campeonato, sequencias, rumores abertos,
+o rival da temporada e as polemicas que o proprio jogador comprou.
+
+Cada jornalista tem uma especialidade (tecnica, campeonato, mercado, bastidor)
+e puxa as perguntas do seu assunto.
 
 Cada pergunta tem 3 respostas com tons diferentes:
 
@@ -18,6 +21,11 @@ A resposta mexe em:
     - noticias (declaracao vira manchete, flerte vira rumor aberto que o grid
       do jogo confirma ou nao, como qualquer outro rumor)
     - redes sociais (fas, jornalistas e o alvo da declaracao reagem)
+    - relacoes (career_feuds): provocar um piloto ou criticar a equipe abre um
+      atrito. O alvo rebate nas redes, a imprensa cobra a replica na coletiva
+      seguinte (com o resultado real do duelo naquela corrida) e a equipe
+      chama o piloto pra conversa se as criticas se repetem. Uma resposta
+      diplomatica encerra o atrito.
 
 Pular a coletiva (ou deixar uma pendente quando a proxima corrida fecha)
 conta como "saiu sem falar com a imprensa".
@@ -33,13 +41,14 @@ from . import news
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS career_press (
-    id         INTEGER PRIMARY KEY AUTOINCREMENT,
-    career_id  INTEGER,
-    round      INTEGER,
-    gp_name    TEXT,
-    status     TEXT DEFAULT 'pendente',   -- pendente | respondida | pulada
-    rep_delta  INTEGER DEFAULT 0,          -- so a penalidade de pular
-    criada_em  TEXT DEFAULT CURRENT_TIMESTAMP,
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    career_id   INTEGER,
+    round       INTEGER,
+    gp_name     TEXT,
+    status      TEXT DEFAULT 'pendente',   -- pendente | respondida | pulada
+    rep_delta   INTEGER DEFAULT 0,          -- so a penalidade de pular
+    repercussao TEXT,                       -- json, preenchido ao encerrar
+    criada_em   TEXT DEFAULT CURRENT_TIMESTAMP,
     UNIQUE (career_id, round)
 );
 
@@ -57,22 +66,51 @@ CREATE TABLE IF NOT EXISTS career_press_q (
     rep_delta   INTEGER DEFAULT 0,
     fas_delta   INTEGER DEFAULT 0
 );
+
+-- atritos abertos pelo jogador (coletiva ou post nas redes)
+CREATE TABLE IF NOT EXISTS career_feuds (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    career_id    INTEGER,
+    alvo         TEXT,                     -- nome do piloto, da equipe ou 'Comissários'
+    tipo         TEXT,                     -- piloto | companheiro | equipe | comissarios
+    round_inicio INTEGER,
+    round_ultima INTEGER,
+    intensidade  INTEGER DEFAULT 1,
+    status       TEXT DEFAULT 'ativa',     -- ativa | encerrada
+    UNIQUE (career_id, alvo)
+);
 """
 
+# (nome, veiculo, especialidade)
 JORNALISTAS = [
-    ("Marta Leal", "Bandeira Quadriculada"),
-    ("Otávio Prado", "Revista Curva 1"),
-    ("Duda Ventura", "Zona de DRS"),
-    ("Renata Sampaio", "Canal Pit Lane"),
+    ("Marta Leal", "Bandeira Quadriculada", "tecnica"),
+    ("Otávio Prado", "Revista Curva 1", "campeonato"),
+    ("Duda Ventura", "Zona de DRS", "mercado"),
+    ("Renata Sampaio", "Canal Pit Lane", "bastidor"),
 ]
+
+ESPECIALIDADE = {
+    "vitoria": "tecnica", "podio": "tecnica", "pontos_acima": "tecnica",
+    "pontos_abaixo": "tecnica", "fora_pontos": "tecnica", "pole": "tecnica",
+    "volta_rapida": "tecnica", "recuperacao": "tecnica", "queda": "tecnica",
+    "campeonato": "campeonato", "titulo": "campeonato", "final_temporada": "campeonato",
+    "sequencia": "campeonato", "jejum": "campeonato",
+    "interesse": "mercado", "pressao": "mercado", "clima": "mercado",
+    "companheiro": "bastidor", "punicao": "bastidor", "rival": "bastidor",
+    "replica": "bastidor", "abandono": "bastidor",
+}
 
 TONS = ("diplomatica", "confiante", "polemica")
 PENALIDADE_PULAR = -1
 MAX_PERGUNTAS = 3
+CLIMA_MINIMO = 2          # criticas a equipe pra virar "clima ruim"
 
 
 def init(conn):
     conn.executescript(SCHEMA)
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(career_press)")}
+    if "repercussao" not in cols:
+        conn.execute("ALTER TABLE career_press ADD COLUMN repercussao TEXT")
     conn.commit()
 
 
@@ -107,6 +145,50 @@ def _meta(ano: int, equipe: str) -> int:
     return 8
 
 
+def _linhagem(conn, cid: int) -> list[int]:
+    out, atual = [], cid
+    while atual and atual not in out:
+        out.append(atual)
+        c = _one(conn, "SELECT parent_id FROM careers WHERE id = ?", (atual,))
+        atual = c and c["parent_id"]
+    return out
+
+
+def _plural(n: int, um: str, varios: str) -> str:
+    return f"{n} {um if n == 1 else varios}"
+
+
+# ------------------------------------------------------------ atritos
+
+def registrar_atrito(conn, cid: int, rnd: int, alvo: str, tipo: str) -> dict:
+    """Abre ou esquenta um atrito do jogador com alguem."""
+    f = _one(conn, "SELECT * FROM career_feuds WHERE career_id = ? AND alvo = ?",
+             (cid, alvo))
+    if f:
+        intensidade = f["intensidade"] + 1 if f["status"] == "ativa" else 1
+        conn.execute("UPDATE career_feuds SET intensidade = ?, round_ultima = ?, "
+                     "status = 'ativa', tipo = ?, round_inicio = ? WHERE id = ?",
+                     (intensidade, rnd, tipo,
+                      f["round_inicio"] if f["status"] == "ativa" else rnd, f["id"]))
+    else:
+        conn.execute("INSERT INTO career_feuds (career_id, alvo, tipo, round_inicio, "
+                     "round_ultima) VALUES (?, ?, ?, ?, ?)", (cid, alvo, tipo, rnd, rnd))
+    return _one(conn, "SELECT * FROM career_feuds WHERE career_id = ? AND alvo = ?",
+                (cid, alvo))
+
+
+def encerrar_atrito(conn, cid: int, alvo: str):
+    conn.execute("UPDATE career_feuds SET status = 'encerrada' WHERE career_id = ? "
+                 "AND alvo = ?", (cid, alvo))
+
+
+def atritos(conn, cid: int, so_ativos: bool = True) -> list[dict]:
+    sql = "SELECT * FROM career_feuds WHERE career_id = ?"
+    if so_ativos:
+        sql += " AND status = 'ativa'"
+    return _rows(conn, sql + " ORDER BY intensidade DESC, round_ultima DESC", (cid,))
+
+
 # ------------------------------------------------------------ fatos da etapa
 
 def _fatos(conn, cid: int, rnd: int, standings: dict) -> dict | None:
@@ -119,14 +201,16 @@ def _fatos(conn, cid: int, rnd: int, standings: dict) -> dict | None:
                      "round = ?", (cid, rnd)) or {}).get("gp_name") or f"etapa {rnd}"
     f = {"c": c, "r": r, "gp": gp, "rnd": rnd, "piloto": c["driver_name"],
          "equipe": c["team_name"], "companheiro": None, "vencedor": None,
-         "equipe_vencedora": None}
-    # nomes que so a telemetria tem: companheiro e vencedor
+         "equipe_vencedora": None, "chegada": {}}
+    # nomes que so a telemetria tem: companheiro, vencedor e a chegada de todos
     if r["session_uid"]:
         s = _one(conn, "SELECT player_idx FROM sessions WHERE session_uid = ?",
                  (r["session_uid"],))
         res = _rows(conn, "SELECT * FROM results WHERE session_uid = ? ORDER BY position",
                     (r["session_uid"],))
         eu = next((x for x in res if s and x["vehicle_idx"] == s["player_idx"]), None)
+        f["chegada"] = {x["driver_name"]: x for x in res
+                        if not (eu and x["vehicle_idx"] == eu["vehicle_idx"])}
         if eu:
             f["equipe"] = eu["team_name"] or f["equipe"]
             comp = next((x for x in res if x["team_name"] == eu["team_name"]
@@ -135,6 +219,21 @@ def _fatos(conn, cid: int, rnd: int, standings: dict) -> dict | None:
         venc = next((x for x in res if x["position"] == 1), None)
         if venc and not (eu and venc["vehicle_idx"] == eu["vehicle_idx"]):
             f["vencedor"], f["equipe_vencedora"] = venc["driver_name"], venc["team_name"]
+    f["quali"] = _one(conn, "SELECT * FROM career_results WHERE career_id = ? AND "
+                            "round = ? AND kind = 'quali'", (cid, rnd))
+    # corridas da temporada ate aqui (sequencias)
+    f["corridas"] = _rows(conn, "SELECT * FROM career_results WHERE career_id = ? AND "
+                                "kind = 'corrida' AND round <= ? ORDER BY round",
+                          (cid, rnd))
+    # primeiras da carreira (linhagem inteira)
+    ids = _linhagem(conn, cid)
+    marcas = ",".join("?" * len(ids))
+    antes = _rows(conn, f"""SELECT position, dnf FROM career_results WHERE kind = 'corrida'
+                           AND career_id IN ({marcas})
+                           AND NOT (career_id = ? AND round >= ?)""",
+                  (*ids, cid, rnd))
+    f["vitorias_antes"] = sum(1 for x in antes if not x["dnf"] and x["position"] == 1)
+    f["podios_antes"] = sum(1 for x in antes if not x["dnf"] and x["position"] <= 3)
     # duelo interno na temporada
     duelo = _rows(conn, "SELECT position, dnf, teammate_pos FROM career_results WHERE "
                         "career_id = ? AND kind = 'corrida' AND teammate_pos IS NOT NULL",
@@ -161,21 +260,39 @@ def _fatos(conn, cid: int, rnd: int, standings: dict) -> dict | None:
             f["rival"] = s.rival(conn, cid)
         except Exception:
             f["rival"] = None
+    f["atritos"] = [a for a in atritos(conn, cid) if a["round_ultima"] < rnd]
     return f
 
 
-def _ja_perguntado(conn, cid: int, tema: str) -> int:
-    return _one(conn, "SELECT COUNT(*) n FROM career_press_q WHERE career_id = ? AND "
-                      "tema = ?", (cid, tema))["n"]
+def _ja_perguntado(conn, cid: int, tema: str, desde_round: int | None = None) -> int:
+    sql = "SELECT COUNT(*) n FROM career_press_q WHERE career_id = ? AND tema = ?"
+    params: tuple = (cid, tema)
+    if desde_round is not None:
+        sql += " AND round > ?"
+        params += (desde_round,)
+    return _one(conn, sql, params)["n"]
+
+
+def _duelo_na_corrida(f, nome: str) -> str | None:
+    """'frente' | 'atras' | None, pelo resultado gravado desta corrida."""
+    x = f["chegada"].get(nome)
+    r = f["r"]
+    if not x or not x["position"]:
+        return None
+    if r["dnf"]:
+        return "atras"
+    return "frente" if r["position"] < x["position"] else "atras"
 
 
 # ------------------------------------------------------------ banco de perguntas
 
-def _pergunta_resultado(f) -> tuple[str, str, list[dict]]:
+def _pergunta_resultado(f, rng) -> tuple[str, str, list[dict]]:
     r, gp, eq = f["r"], f["gp"], f["equipe"]
     pos, grid = r["position"], r["grid"]
     if r["dnf"]:
-        return "abandono", f"Abandono no {gp}. O que aconteceu?", [
+        perg = rng.choice([f"Abandono no {gp}. O que aconteceu?",
+                           f"A corrida terminou mais cedo no {gp}. Como você explica?"])
+        return "abandono", perg, [
             _op("diplomatica", f"Faz parte do esporte. A {eq} vai entender o que houve "
                                "e a gente volta mais forte.", 2, 0),
             _op("confiante", "Estávamos numa boa posição e o ritmo era forte. Fica a "
@@ -187,7 +304,14 @@ def _pergunta_resultado(f) -> tuple[str, str, list[dict]]:
         ]
     if pos == 1:
         largada = f", largando de P{grid}" if grid and grid > 1 else ""
-        return "vitoria", f"Vitória no {gp}{largada}. O que decidiu a corrida?", [
+        if f["vitorias_antes"] == 0:
+            perg = f"Vitória no {gp}{largada}, a primeira da sua carreira. Já caiu a ficha?"
+        else:
+            n = f["vitorias_antes"] + 1
+            perg = rng.choice([f"Vitória no {gp}{largada}. O que decidiu a corrida?",
+                               f"Vitória no {gp}, a {n}ª da carreira. "
+                               "Qual foi o momento-chave?"])
+        return "vitoria", perg, [
             _op("diplomatica", f"O carro estava perfeito hoje. Essa vitória é de todo "
                                f"mundo na {eq}, do box à fábrica.", 2, 1),
             _op("confiante", "Hoje ninguém tinha o meu ritmo. Fiz exatamente a corrida "
@@ -199,7 +323,12 @@ def _pergunta_resultado(f) -> tuple[str, str, list[dict]]:
     if pos <= 3:
         quem = f"o carro da {f['equipe_vencedora']}" if f["equipe_vencedora"] \
             else "o carro de quem venceu"
-        return "podio", f"P{pos} no {gp}. Dá pra sonhar com a vitória?", [
+        if f["podios_antes"] == 0:
+            perg = f"P{pos} no {gp}, o primeiro pódio da sua carreira. Como foi subir lá?"
+        else:
+            perg = rng.choice([f"P{pos} no {gp}. Dá pra sonhar com a vitória?",
+                               f"Mais um pódio, P{pos} no {gp}. O que faltou pro topo?"])
+        return "podio", perg, [
             _op("diplomatica", "Pódio é resultado de equipe. Vamos passo a passo.", 1, 1),
             _op("confiante", "Faltou pouco. Na próxima a gente briga pelo topo.", 0, 2),
             _op("polemica", f"Com {quem} eu tinha vencido hoje, fácil.", -2, 3,
@@ -208,8 +337,11 @@ def _pergunta_resultado(f) -> tuple[str, str, list[dict]]:
         ]
     if pos <= 10:
         if pos <= f["meta"]:
-            return "pontos_acima", (f"P{pos}, acima do que se espera da {eq}. "
-                                    "Esse carro rende mais do que parece?"), [
+            perg = rng.choice([f"P{pos}, acima do que se espera da {eq}. "
+                               "Esse carro rende mais do que parece?",
+                               f"P{pos} com a {eq}. É o piloto que está fazendo a "
+                               "diferença?"])
+            return "pontos_acima", perg, [
                 _op("diplomatica", "A equipe trabalhou muito nesse fim de semana. "
                                    "Pontos importantes.", 2, 0),
                 _op("confiante", "O carro é bom, mas hoje teve muito piloto também.", 0, 2),
@@ -218,7 +350,10 @@ def _pergunta_resultado(f) -> tuple[str, str, list[dict]]:
                     manchete=f"{f['piloto']} diz que já merece um carro melhor",
                     alvo="equipe", mercado=True),
             ]
-        return "pontos_abaixo", f"Pontuou com P{pos}, mas a {eq} esperava mais. O que faltou?", [
+        perg = rng.choice([f"Pontuou com P{pos}, mas a {eq} esperava mais. O que faltou?",
+                           f"P{pos} no {gp}. Ponto na tabela, mas abaixo da meta da "
+                           f"{eq}. Satisfeito?"])
+        return "pontos_abaixo", perg, [
             _op("diplomatica", "Ponto é ponto. A gente analisa os dados e volta mais "
                                "forte.", 1, 0),
             _op("confiante", "Tirei tudo do carro. O resultado foi o que dava hoje.", 0, 1),
@@ -226,7 +361,9 @@ def _pergunta_resultado(f) -> tuple[str, str, list[dict]]:
                 manchete=f"{f['piloto']} critica a estratégia da {eq} no {gp}",
                 alvo="equipe"),
         ]
-    return "fora_pontos", f"P{pos} e nenhum ponto no {gp}. Corrida pra esquecer?", [
+    perg = rng.choice([f"P{pos} e nenhum ponto no {gp}. Corrida pra esquecer?",
+                       f"Fora dos pontos no {gp}, em P{pos}. Onde a corrida escapou?"])
+    return "fora_pontos", perg, [
         _op("diplomatica", "Dia difícil. Assumo a minha parte e a gente vira a página.", 1, 0),
         _op("confiante", "Uma corrida ruim não muda nada. O ritmo está lá.", 0, 1),
         _op("polemica", "Com esse carro não tinha o que fazer.", -2, 1,
@@ -235,10 +372,78 @@ def _pergunta_resultado(f) -> tuple[str, str, list[dict]]:
     ]
 
 
-def _extras(conn, f) -> list[tuple[int, str, str, list[dict]]]:
+def _extras(conn, f, rng) -> list[tuple[int, str, str, list[dict]]]:
     """(prioridade, tema, pergunta, opcoes) das perguntas que dependem do contexto."""
     out = []
-    r, eq, p, cid = f["r"], f["equipe"], f["piloto"], f["c"]["id"]
+    r, eq, p, c = f["r"], f["equipe"], f["piloto"], f["c"]
+    cid, rnd, gp = c["id"], f["rnd"], f["gp"]
+    eu, pil = f["eu_tabela"], f["tabela"]
+
+    # titulo e fim de temporada
+    if c["finished"] and c["champion"]:
+        out.append((9, "titulo", f"Campeão do mundo {c['season_year']}! O que passa pela "
+                                 "sua cabeça agora?", [
+            _op("diplomatica", f"Só gratidão. Esse título é de cada pessoa da {eq}.", 3, 2),
+            _op("confiante", "Eu sempre soube que ia chegar aqui. E não vou parar.", 1, 4),
+            _op("polemica", "Pra quem duvidou: tá aí a resposta.", -1, 5,
+                manchete=f"Campeão, {p} manda recado: \"pra quem duvidou, tá aí\"",
+                alvo="grid"),
+        ]))
+    elif c["finished"] and eu:
+        out.append((7, "final_temporada",
+                    f"Última corrida de {c['season_year']}. P{eu['pos']} no campeonato. "
+                    "Que balanço você faz do ano?", [
+            _op("diplomatica", f"Aprendi muito. A {eq} me deu tudo e eu dei tudo de "
+                               "volta.", 2, 0),
+            _op("confiante", "Foi um ano de base. O ano que vem é pra brigar por mais.",
+                0, 2),
+            _op("polemica", "Com o carro que eu tive, fiz até demais.", -2, 3,
+                manchete=f"{p} fecha {c['season_year']} criticando o carro da {eq}",
+                alvo="equipe", mercado=True),
+        ]))
+
+    # replica de quem foi provocado
+    for a in f["atritos"]:
+        if a["tipo"] not in ("piloto", "companheiro"):
+            continue
+        if _ja_perguntado(conn, cid, f"replica:{a['alvo']}", desde_round=a["round_ultima"]):
+            continue
+        duelo = _duelo_na_corrida(f, a["alvo"])
+        x = f["chegada"].get(a["alvo"])
+        if duelo == "frente":
+            hoje = f" Hoje você terminou à frente dele, que foi P{x['position']}."
+            conf = "Respondi na pista. Não preciso falar mais nada."
+        elif duelo == "atras":
+            hoje = f" Hoje ele terminou à sua frente, em P{x['position']}."
+            conf = "Uma corrida não muda o que eu disse. A temporada é longa."
+        else:
+            hoje = ""
+            conf = "A pista vai responder por mim."
+        out.append((6, f"replica:{a['alvo']}",
+                    f"{a['alvo']} rebateu as suas declarações nas redes.{hoje} "
+                    "Vai responder?", [
+            _op("diplomatica", f"Já passou. Tenho respeito pelo {a['alvo']} e o assunto "
+                               "está encerrado.", 2, 0, encerra=a["alvo"],
+                manchete=f"{p} encerra a polêmica com {a['alvo']}"),
+            _op("confiante", conf, 0, 2),
+            _op("polemica", "Ele fala porque sentiu. E vai continuar sentindo.", -2, 4,
+                manchete=f"{p} volta a provocar {a['alvo']}: \"ele sentiu\"",
+                alvo=a["alvo"]),
+        ]))
+
+    # clima com a equipe depois de criticas repetidas
+    clima = next((a for a in f["atritos"] if a["tipo"] == "equipe" and a["alvo"] == eq
+                  and a["intensidade"] >= CLIMA_MINIMO), None)
+    if clima and not _ja_perguntado(conn, cid, "clima", desde_round=clima["round_ultima"]):
+        out.append((5, "clima", f"Foram {clima['intensidade']} críticas públicas à {eq} "
+                                "nesta temporada. A relação com a equipe está desgastada?", [
+            _op("diplomatica", "Conversamos e está tudo resolvido. Somos uma equipe.",
+                3, 0, encerra=eq, manchete=f"{p} e {eq} selam a paz"),
+            _op("confiante", "Cobro porque quero ganhar. Quem quer ganhar entende.", 0, 1),
+            _op("polemica", "Desgastada está a paciência. Eu sei do que sou capaz.", -3, 3,
+                manchete=f"Crise na {eq}: \"desgastada está a paciência\", diz {p}",
+                alvo="equipe", mercado=True),
+        ]))
 
     i = f["interesse"]
     if i and i["equipe_alvo"]:
@@ -264,8 +469,22 @@ def _extras(conn, f) -> list[tuple[int, str, str, list[dict]]]:
             _op("diplomatica", "Regra é regra. Aceito e aprendo com isso.", 1, 0),
             _op("confiante", "Achei rigoroso, mas não muda o meu jeito de pilotar.", 0, 1),
             _op("polemica", "Os comissários precisam de critério. Aquilo foi corrida.", -2, 3,
-                manchete=f"{p} detona os comissários após punição no {f['gp']}",
+                manchete=f"{p} detona os comissários após punição no {gp}",
                 alvo="comissarios"),
+        ]))
+
+    q = f["quali"]
+    pole = (q and q["position"] == 1) or (not q and r["grid"] == 1)
+    if pole and (r["dnf"] or r["position"] > 1):
+        fim = "abandonou" if r["dnf"] else f"terminou em P{r['position']}"
+        out.append((4, "pole", f"Você largou da pole e {fim}. O que escapou?", [
+            _op("diplomatica", "A pole mostra o potencial. Domingo não encaixou e a "
+                               "gente vai entender por quê.", 1, 0),
+            _op("confiante", "O mais difícil, que é a volta perfeita, eu fiz. O resto "
+                             "vem.", 0, 1),
+            _op("polemica", "Larguei na frente e a estratégia me jogou pra trás.", -2, 2,
+                manchete=f"{p} culpa a estratégia após perder a pole no {gp}",
+                alvo="equipe"),
         ]))
 
     comp = f["companheiro"]
@@ -294,8 +513,7 @@ def _extras(conn, f) -> list[tuple[int, str, str, list[dict]]]:
                     alvo="companheiro"),
             ]))
 
-    eu, pil = f["eu_tabela"], f["tabela"]
-    if eu and eu["pontos"] > 0 and len(pil) > 1:
+    if eu and eu["pontos"] > 0 and len(pil) > 1 and not c["finished"]:
         if eu["pos"] == 1:
             vice = pil[1]
             gap = eu["pontos"] - vice["pontos"]
@@ -321,16 +539,58 @@ def _extras(conn, f) -> list[tuple[int, str, str, list[dict]]]:
             ]))
 
     rv = f["rival"]
-    if rv and rv.get("piloto"):
+    if rv and rv.get("piloto") and not any(a["alvo"] == rv["piloto"] for a in f["atritos"]):
         nome = rv["piloto"]
-        out.append((2, "rival", f"{nome} é apontado como seu rival nesta temporada. "
-                                "Como é a relação de vocês?", [
+        duelo = _duelo_na_corrida(f, nome)
+        pl = (rv.get("placar") or {}).get("corrida") or {}
+        placar = f" No confronto direto está {pl['voce']} a {pl['rival']}." \
+            if "voce" in pl and "rival" in pl else ""
+        if duelo == "frente":
+            perg = f"Você bateu {nome}, seu rival na temporada, hoje.{placar} O que muda?"
+        elif duelo == "atras":
+            perg = f"{nome}, seu rival na temporada, terminou à sua frente hoje.{placar} " \
+                   "Ele está um passo adiante?"
+        else:
+            perg = f"{nome} é apontado como seu rival nesta temporada.{placar} " \
+                   "Como é a relação de vocês?"
+        out.append((2, "rival", perg, [
             _op("diplomatica", f"Respeito muito o {nome}. Disputa limpa é bom pra todo "
                                "mundo.", 2, 0),
-            _op("confiante", "Rival é quem está na minha frente. Hoje, não é ele.", 0, 2),
-            _op("polemica", f"Na pista eu resolvo. Fora dela, nem cumprimento.", -2, 3,
+            _op("confiante", "Rival é quem está na minha frente. Eu olho pra mim.", 0, 2),
+            _op("polemica", "Na pista eu resolvo. Fora dela, nem cumprimento.", -2, 3,
                 manchete=f"Clima pesado: {p} diz que nem cumprimenta {nome}",
                 alvo=nome),
+        ]))
+
+    # sequencias da temporada
+    corridas = f["corridas"]
+    seq_podio = 0
+    for x in reversed(corridas):
+        if x["dnf"] or x["position"] > 3:
+            break
+        seq_podio += 1
+    seq_branco = 0
+    for x in reversed(corridas):
+        if not x["dnf"] and x["position"] <= 10:
+            break
+        seq_branco += 1
+    if seq_podio >= 3:
+        out.append((3, "sequencia", f"São {seq_podio} pódios seguidos. Qual o segredo "
+                                    "dessa fase?", [
+            _op("diplomatica", "Consistência da equipe. Todo mundo no mesmo ritmo.", 2, 0),
+            _op("confiante", "Estou no melhor momento da carreira. E dá pra mais.", 0, 2),
+            _op("polemica", "Segredo nenhum. Os outros é que estão devagar.", -1, 3,
+                manchete=f"{p}, em sequência de pódios: \"os outros estão devagar\"",
+                alvo="grid"),
+        ]))
+    elif seq_branco >= 3:
+        out.append((3, "jejum", f"São {seq_branco} corridas seguidas sem pontuar. "
+                                "Como sair dessa?", [
+            _op("diplomatica", "Trabalhando junto com a equipe. Vai virar.", 2, 0),
+            _op("confiante", "Fase. Piloto bom não desaprende a andar.", 0, 1),
+            _op("polemica", "Do meu lado está tudo certo. Precisam me dar um carro.", -3, 2,
+                manchete=f"{p}, em jejum: \"precisam me dar um carro\"",
+                alvo="equipe", mercado=True),
         ]))
 
     if r["grid"] and not r["dnf"] and r["grid"] - r["position"] >= 5:
@@ -339,6 +599,25 @@ def _extras(conn, f) -> list[tuple[int, str, str, list[dict]]]:
             _op("diplomatica", "A estratégia da equipe foi perfeita hoje.", 2, 1),
             _op("confiante", "Ultrapassagem é comigo. Hoje deu pra mostrar isso.", 0, 3),
             _op("polemica", "Se eu largo mais na frente, ganhava fácil.", -1, 3),
+        ]))
+    elif r["grid"] and not r["dnf"] and r["position"] - r["grid"] >= 5:
+        out.append((3, "queda", f"Largou em P{r['grid']} e caiu para P{r['position']}. "
+                                "O que aconteceu na corrida?", [
+            _op("diplomatica", "Não tivemos ritmo hoje. A gente vai estudar os dados.", 1, 0),
+            _op("confiante", "Corrida é longa e hoje não foi a nossa. Acontece.", 0, 1),
+            _op("polemica", "Pergunta pra quem fez a estratégia.", -3, 2,
+                manchete=f"{p} perde {r['position'] - r['grid']} posições e culpa a "
+                         f"estratégia da {eq}",
+                alvo="equipe"),
+        ]))
+
+    if r["fastest_lap"] and not r["dnf"] and r["position"] > 1:
+        out.append((1, "volta_rapida", f"Volta mais rápida da corrida, mas P{r['position']} "
+                                       "no fim. Faltou o quê?", [
+            _op("diplomatica", "O ritmo apareceu. Agora é juntar tudo num domingo só.", 1, 0),
+            _op("confiante", "Ninguém foi mais rápido que eu hoje. Isso diz muito.", 0, 2),
+            _op("polemica", "Faltou a equipe acertar o resto. Velocidade eu tenho.", -2, 2,
+                manchete=f"{p}: \"velocidade eu tenho, faltou a equipe\"", alvo="equipe"),
         ]))
 
     if f["pressao"] and not r["dnf"] and r["position"] > f["meta"]:
@@ -356,6 +635,14 @@ def _extras(conn, f) -> list[tuple[int, str, str, list[dict]]]:
 
 # ------------------------------------------------------------ gerar
 
+def _jornalista_para(tema: str, usados: set, ordem: list) -> tuple:
+    esp = ESPECIALIDADE.get(tema.split(":")[0])
+    j = next((j for j in ordem if j[2] == esp and j[0] not in usados), None)
+    j = j or next((j for j in ordem if j[0] not in usados), ordem[0])
+    usados.add(j[0])
+    return j
+
+
 def ao_fechar_etapa(conn, cid: int, rnd: int, standings: dict) -> dict | None:
     """Monta a coletiva da etapa (so quando houve corrida). A pendente de antes,
     se houver, conta como pulada."""
@@ -369,11 +656,15 @@ def ao_fechar_etapa(conn, cid: int, rnd: int, standings: dict) -> dict | None:
     if not f:
         return None
     rng = random.Random(f"coletiva:{cid}:{rnd}")
-    perguntas = [_pergunta_resultado(f)]
-    extras = _extras(conn, f)
+    perguntas = [_pergunta_resultado(f, rng)]
+    extras = _extras(conn, f, rng)
     rng.shuffle(extras)
     # prioridade primeiro; tema repetido demais perde a vez
-    extras.sort(key=lambda e: (-(e[0] - min(_ja_perguntado(conn, cid, e[1]), 3)),))
+    # (prioridade 5+ e assunto quente: nao perde a vez)
+    def peso(e):
+        prio, tema = e[0], e[1]
+        return prio if prio >= 5 else prio - min(_ja_perguntado(conn, cid, tema), 3)
+    extras.sort(key=lambda e: -peso(e))
     vistos = set()
     for _prio, tema, perg, ops in extras:
         if len(perguntas) >= MAX_PERGUNTAS:
@@ -390,8 +681,9 @@ def ao_fechar_etapa(conn, cid: int, rnd: int, standings: dict) -> dict | None:
     pid = cur.lastrowid
     jorn = JORNALISTAS[:]
     rng.shuffle(jorn)
+    usados: set = set()
     for i, (tema, perg, ops) in enumerate(perguntas):
-        nome, veic = jorn[i % len(jorn)]
+        nome, veic, _esp = _jornalista_para(tema, usados, jorn)
         conn.execute("""INSERT INTO career_press_q (career_id, round, ordem, tema,
                             jornalista, veiculo, pergunta, opcoes)
                         VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
@@ -416,6 +708,7 @@ def obter(conn, pid: int) -> dict | None:
             q["resposta"] = ops[q["escolha"]]["texto"]
             q["tom"] = ops[q["escolha"]]["tom"]
     p["perguntas"] = qs
+    p["repercussao"] = json.loads(p["repercussao"]) if p.get("repercussao") else None
     return p
 
 
@@ -445,8 +738,26 @@ def responder(conn, cid: int, pid: int, qid: int, opcao: int) -> dict:
     return obter(conn, pid)
 
 
+def _alvo_atrito(alvo: str, equipe: str, companheiro: str | None) -> tuple[str, str] | None:
+    if not alvo or alvo == "grid":
+        return None
+    if alvo == "equipe":
+        return equipe, "equipe"
+    if alvo == "comissarios":
+        return "Comissários", "comissarios"
+    if alvo == "companheiro":
+        return (companheiro, "companheiro") if companheiro else None
+    return alvo, "piloto"
+
+
+def _companheiro_da_etapa(conn, cid: int, rnd: int) -> str | None:
+    from . import social
+    return social._companheiro(conn, cid, rnd)
+
+
 def _encerrar(conn, cid: int, pid: int):
-    """Todas respondidas: publica as declaracoes e dispara as reacoes."""
+    """Todas respondidas: publica as declaracoes, mexe nas relacoes e dispara
+    as reacoes. Guarda a repercussao pra tela."""
     from . import social
     p = _one(conn, "SELECT * FROM career_press WHERE id = ?", (pid,))
     c = _one(conn, "SELECT * FROM careers WHERE id = ?", (cid,))
@@ -460,6 +771,9 @@ def _encerrar(conn, cid: int, pid: int):
                           "jornalista": q["jornalista"], "veiculo": q["veiculo"],
                           "qid": q["id"]})
     piloto, equipe = c["driver_name"], c["team_name"]
+    comp = _companheiro_da_etapa(conn, cid, rnd)
+    manchetes: list[str] = []
+    relacoes: list[dict] = []
     publicou = False
     for r in respostas:
         ef = r["efeito"]
@@ -469,34 +783,76 @@ def _encerrar(conn, cid: int, pid: int):
                                f"\"{r['texto']}\" Resposta a {r['jornalista']} "
                                f"({r['veiculo']}) na coletiva do {p['gp_name']}.",
                                sujeito=piloto, origem=equipe)
+            if n:
+                manchetes.append(n["manchete"])
             publicou = publicou or bool(n)
         if ef.get("interesse"):
             x = ef["interesse"]
-            news._publicar(conn, cid, rnd, "futuro", "interesse",
-                           f"coletiva:interesse:{x}:{rnd}",
-                           f"Declaração de {piloto} na coletiva aquece interesse da {x}",
-                           f"Nos bastidores, a resposta foi lida como uma porta aberta. "
-                           f"O grid do jogo dirá se a {x} vai em frente.",
-                           "alta", piloto, equipe, x)
+            n = news._publicar(conn, cid, rnd, "futuro", "interesse",
+                               f"coletiva:interesse:{x}:{rnd}",
+                               f"Declaração de {piloto} na coletiva aquece interesse da {x}",
+                               f"Nos bastidores, a resposta foi lida como uma porta aberta. "
+                               f"O grid do jogo dirá se a {x} vai em frente.",
+                               "alta", piloto, equipe, x)
+            if n:
+                manchetes.append(n["manchete"])
+            relacoes.append({"alvo": x, "efeito": "interesse"})
+        if ef.get("lealdade"):
+            relacoes.append({"alvo": ef["lealdade"], "efeito": "lealdade"})
         if ef.get("mercado") and not ef.get("interesse"):
             maiores = [t["name"] for t in cd.season(c["season_year"])["teams"]
                        if t["name"] != equipe and t["tier"] == 1]
             if maiores:
                 x = random.Random(f"mercado:{cid}:{rnd}").choice(maiores)
-                news._publicar(conn, cid, rnd, "rumor", "fofoca",
-                               f"coletiva:mercado:{rnd}",
-                               f"{x} teria anotado o recado de {piloto}",
-                               "Ninguém confirma. Fonte de bastidor.",
-                               "baixa", piloto, equipe, x)
+                n = news._publicar(conn, cid, rnd, "rumor", "fofoca",
+                                   f"coletiva:mercado:{rnd}",
+                                   f"{x} teria anotado o recado de {piloto}",
+                                   "Ninguém confirma. Fonte de bastidor.",
+                                   "baixa", piloto, equipe, x)
+                if n:
+                    manchetes.append(n["manchete"])
+        if ef.get("encerra"):
+            encerrar_atrito(conn, cid, ef["encerra"])
+            relacoes.append({"alvo": ef["encerra"], "efeito": "encerrado"})
+        if r["tom"] == "polemica":
+            a = _alvo_atrito(ef.get("alvo"), equipe, comp)
+            if a:
+                f = registrar_atrito(conn, cid, rnd, *a)
+                relacoes.append({"alvo": f["alvo"], "efeito": "atrito",
+                                 "intensidade": f["intensidade"]})
+                if f["tipo"] == "equipe" and f["intensidade"] == CLIMA_MINIMO:
+                    n = news._publicar(conn, cid, rnd, "fato", "clima",
+                                       f"coletiva:clima:{rnd}",
+                                       f"{equipe} chama {piloto} para conversa depois "
+                                       "das críticas",
+                                       "É a segunda vez na temporada que o piloto critica "
+                                       "a equipe em público. Ficção do Paddock.",
+                                       sujeito=piloto, origem=equipe)
+                    if n:
+                        manchetes.append(n["manchete"])
     if not publicou and respostas:
         r = max(respostas, key=lambda x: x["fas"])
-        news._publicar(conn, cid, rnd, "fato", "declaracao", f"coletiva:{rnd}:resumo",
-                       f"{piloto} na coletiva: \"{r['texto']}\"",
-                       f"Resposta a {r['jornalista']} ({r['veiculo']}) depois do "
-                       f"{p['gp_name']}.", sujeito=piloto, origem=equipe)
+        n = news._publicar(conn, cid, rnd, "fato", "declaracao", f"coletiva:{rnd}:resumo",
+                           f"{piloto} na coletiva: \"{r['texto']}\"",
+                           f"Resposta a {r['jornalista']} ({r['veiculo']}) depois do "
+                           f"{p['gp_name']}.", sujeito=piloto, origem=equipe)
+        if n:
+            manchetes.append(n["manchete"])
     conn.execute("UPDATE career_press SET status = 'respondida' WHERE id = ?", (pid,))
     conn.commit()
-    social.reagir_coletiva(conn, cid, rnd, respostas)
+    seg_antes = social.seguidores(conn, cid)
+    posts = social.reagir_coletiva(conn, cid, rnd, respostas)
+    rep = {
+        "reputacao": sum(r["rep"] for r in respostas),
+        "torcida": sum(r["fas"] for r in respostas),
+        "seguidores": social.seguidores(conn, cid) - seg_antes,
+        "posts": posts,
+        "manchetes": manchetes,
+        "relacoes": relacoes,
+    }
+    conn.execute("UPDATE career_press SET repercussao = ? WHERE id = ?",
+                 (json.dumps(rep, ensure_ascii=False), pid))
+    conn.commit()
 
 
 def _pular(conn, cid: int, pid: int, automatico: bool = False):
@@ -505,13 +861,21 @@ def _pular(conn, cid: int, pid: int, automatico: bool = False):
     c = _one(conn, "SELECT * FROM careers WHERE id = ?", (cid,))
     conn.execute("UPDATE career_press SET status = 'pulada', rep_delta = ? WHERE id = ?",
                  (PENALIDADE_PULAR, pid))
-    news._publicar(conn, cid, p["round"], "fato", "declaracao",
-                   f"coletiva:{p['round']}:pulada",
-                   f"{c['driver_name']} deixa o {p['gp_name']} sem falar com a imprensa",
-                   "Os jornalistas esperaram na sala de imprensa, mas o piloto não "
-                   "apareceu.", sujeito=c["driver_name"], origem=c["team_name"])
+    n = news._publicar(conn, cid, p["round"], "fato", "declaracao",
+                       f"coletiva:{p['round']}:pulada",
+                       f"{c['driver_name']} deixa o {p['gp_name']} sem falar com a "
+                       "imprensa",
+                       "Os jornalistas esperaram na sala de imprensa, mas o piloto não "
+                       "apareceu.", sujeito=c["driver_name"], origem=c["team_name"])
     conn.commit()
-    social.reagir_coletiva(conn, cid, p["round"], [], pulada=True)
+    seg_antes = social.seguidores(conn, cid)
+    posts = social.reagir_coletiva(conn, cid, p["round"], [], pulada=True)
+    rep = {"reputacao": PENALIDADE_PULAR, "torcida": 0,
+           "seguidores": social.seguidores(conn, cid) - seg_antes, "posts": posts,
+           "manchetes": [n["manchete"]] if n else [], "relacoes": []}
+    conn.execute("UPDATE career_press SET repercussao = ? WHERE id = ?",
+                 (json.dumps(rep, ensure_ascii=False), pid))
+    conn.commit()
 
 
 def pular(conn, cid: int, pid: int) -> dict:
@@ -532,6 +896,24 @@ def pendente(conn, cid: int) -> dict | None:
     return obter(conn, p["id"]) if p else None
 
 
+def relacoes(conn, cid: int) -> list[dict]:
+    """Atritos (ativos e encerrados) pra tela, com um rotulo legivel."""
+    out = []
+    for a in atritos(conn, cid, so_ativos=False):
+        if a["status"] == "encerrada":
+            estado = "Paz selada"
+        elif a["tipo"] == "equipe":
+            estado = "Clima ruim" if a["intensidade"] >= CLIMA_MINIMO else "Atrito"
+        elif a["intensidade"] >= 3:
+            estado = "Guerra declarada"
+        elif a["intensidade"] == 2:
+            estado = "Rivalidade quente"
+        else:
+            estado = "Provocado"
+        out.append({**a, "estado": estado})
+    return out
+
+
 def listar(conn, cid: int) -> dict:
     if not _one(conn, "SELECT id FROM careers WHERE id = ?", (cid,)):
         raise KeyError("carreira não existe")
@@ -543,6 +925,9 @@ def listar(conn, cid: int) -> dict:
         "historico": [p for p in todas if p["status"] != "pendente"],
         "ajuste_reputacao": ajuste_reputacao(conn, cid),
         "tons": tons(conn, cid),
+        "relacoes": relacoes(conn, cid),
+        "jornalistas": [{"nome": n, "veiculo": v, "especialidade": e}
+                        for n, v, e in JORNALISTAS],
     }
 
 
@@ -585,3 +970,20 @@ def tons(conn, cid: int) -> dict[str, int]:
                          "career_id = ? AND escolha IS NOT NULL", (cid,)):
         out[json.loads(q["opcoes"])[q["escolha"]]["tom"]] += 1
     return out
+
+
+def frase_do_ano(conn, cid: int) -> dict | None:
+    """Resposta polemica que mais engajou na temporada (vira manchete)."""
+    melhor = None
+    for q in _rows(conn, """SELECT q.*, p.gp_name FROM career_press_q q
+                            JOIN career_press p ON p.career_id = q.career_id
+                                                 AND p.round = q.round
+                            WHERE q.career_id = ? AND q.escolha IS NOT NULL
+                            ORDER BY q.fas_delta DESC, q.id""", (cid,)):
+        o = json.loads(q["opcoes"])[q["escolha"]]
+        if o["tom"] == "polemica" and o["efeito"].get("manchete"):
+            melhor = {"texto": o["texto"], "manchete": o["efeito"]["manchete"],
+                      "gp": q["gp_name"], "round": q["round"],
+                      "jornalista": q["jornalista"], "veiculo": q["veiculo"]}
+            break
+    return melhor
