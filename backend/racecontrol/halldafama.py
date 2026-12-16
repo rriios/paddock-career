@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 
 from . import career
+from . import cerimonia
 
 
 def _rows(conn, sql, params=()):
@@ -63,6 +64,8 @@ def _temporada(conn, cid: int) -> dict:
         "posicao_equipe": eq["pos"] if eq and eq["pontos"] > 0 else None,
         **{k: st[k] for k in SOMAVEIS if k in st},
         "titulos_temporada": int(bool(c["champion"])),
+        "premios": [p["titulo"] for p in cerimonia.premios_do_jogador(conn, cid)
+                    if p["codigo"] != "campeao"],
     }
 
 
@@ -167,6 +170,10 @@ def _momentos(conn, ids: list[int], corridas: list[dict], temporadas: list[dict]
                         "titulo": f"Muda para a {t['equipe']} em {t['ano']}",
                         "texto": f"Depois de correr pela {anterior['equipe']}."
                         + (f" Estreia no {primeira['gp_name']}." if primeira else "")})
+        for titulo in t.get("premios", []):
+            out.append({"ano": t["ano"], "round": base["round"], "gp": base["gp_name"],
+                        "tipo": "premio", "titulo": f"{titulo} {t['ano']}",
+                        "texto": "Prêmio da Gala do Paddock."})
         if t["campeao"]:
             out.append({"ano": t["ano"], "round": base["round"], "gp": base["gp_name"],
                         "tipo": "titulo", "titulo": f"Campeão do mundo {t['ano']}",
@@ -252,6 +259,7 @@ def linhagem(conn, cid: int) -> dict:
     c = _one(conn, "SELECT * FROM careers WHERE id = ?", (ids[-1],))
     totais = {k: sum(t.get(k, 0) or 0 for t in temporadas) for k in SOMAVEIS}
     totais["titulos"] = totais.pop("titulos_temporada")
+    totais["premios"] = sum(len(t.get("premios", [])) for t in temporadas)
     totais["temporadas"] = len(temporadas)
     equipes = []
     for t in temporadas:
@@ -279,7 +287,7 @@ def todas(conn) -> dict:
                          | {"anos": [t["ano"] for t in h["temporadas"]]})
     geral = {k: sum(c["totais"].get(k, 0) for c in carreiras)
              for k in ("corridas", "vitorias", "podios", "poles", "pontos", "titulos",
-                       "temporadas")}
+                       "temporadas", "premios")}
     carreiras.sort(key=lambda c: (-c["totais"]["titulos"], -c["totais"]["vitorias"],
                                   -c["totais"]["pontos"]))
     return {"carreiras": carreiras, "geral": geral}

@@ -121,6 +121,10 @@ export default function App() {
           vistos.current.add(`coletiva:${col.id}`);
           toast(`Coletiva de imprensa · ${col.gp}: os jornalistas estão te esperando`);
         }
+        if (o.cerimonia_pendente && o.carreira && !vistos.current.has(`gala:${o.carreira.id}`)) {
+          vistos.current.add(`gala:${o.carreira.id}`);
+          toast("Temporada encerrada · a Gala do Paddock está pronta");
+        }
         if (o.carreira) await refresh();
       } catch {
         /* backend reiniciando */

@@ -373,6 +373,7 @@ export interface Overlay {
   conquistas_novas: string[];
   noticias_urgentes: string[];
   coletiva_pendente?: { id: number; round: number; gp: string } | null;
+  cerimonia_pendente?: boolean;
   engenheiro: Engenheiro | null;
   pagina: "corrida" | "estrategia";
   rival: { piloto: string; pos: number | null; diferenca_ms: number | null } | null;
@@ -404,6 +405,27 @@ export interface Press {
   status: "pendente" | "respondida" | "pulada";
   rep_delta: number;
   perguntas: PressQuestion[];
+  repercussao: Repercussao | null;
+}
+
+export interface Repercussao {
+  reputacao: number;
+  torcida: number;
+  seguidores: number;
+  posts: number;
+  manchetes: string[];
+  relacoes: { alvo: string; efeito: "atrito" | "encerrado" | "interesse" | "lealdade"; intensidade?: number }[];
+}
+
+export interface Relacao {
+  id: number;
+  alvo: string;
+  tipo: "piloto" | "companheiro" | "equipe" | "comissarios";
+  round_inicio: number;
+  round_ultima: number;
+  intensidade: number;
+  status: "ativa" | "encerrada";
+  estado: string;
 }
 
 export interface PressList {
@@ -411,6 +433,8 @@ export interface PressList {
   historico: Press[];
   ajuste_reputacao: number;
   tons: Record<Tom, number>;
+  relacoes: Relacao[];
+  jornalistas: { nome: string; veiculo: string; especialidade: string }[];
 }
 
 // ---------------------------------------------------------------- redes sociais
@@ -418,8 +442,8 @@ export interface PressList {
 export interface SocialPost {
   id: number;
   round: number;
-  origem: "resultado" | "coletiva" | "temporada";
-  tipo_autor: "fa" | "torcida" | "jornalista" | "equipe" | "piloto";
+  origem: "resultado" | "coletiva" | "temporada" | "jogador" | "marco";
+  tipo_autor: "fa" | "torcida" | "jornalista" | "equipe" | "piloto" | "jogador";
   autor: string;
   handle: string | null;
   texto: string;
@@ -435,6 +459,12 @@ export interface SocialFeed {
   historico: { round: number; seguidores: number; delta: number; motivo: string }[];
   posts: SocialPost[];
   em_alta: { tag: string; posts: number; curtidas: number }[];
+  termometro: { atual: number; rotulo: string; por_etapa: { round: number; valor: number }[] };
+  meu_post: {
+    round: number;
+    gp: string;
+    opcoes: { id: string; texto: string; alcance: string; alvo?: string }[];
+  } | null;
 }
 
 // ---------------------------------------------------------------- hall da fama
@@ -450,6 +480,7 @@ export interface HallTotais {
   vitorias_sprint: number;
   titulos: number;
   temporadas: number;
+  premios: number;
 }
 
 export interface HallSeason {
@@ -468,6 +499,7 @@ export interface HallSeason {
   voltas_rapidas: number;
   pontos: number;
   abandonos: number;
+  premios: string[];
 }
 
 export interface Hall {
@@ -494,7 +526,55 @@ export interface HallAll {
     seguidores: number;
     anos: number[];
   }[];
-  geral: { corridas: number; vitorias: number; podios: number; poles: number; pontos: number; titulos: number; temporadas: number };
+  geral: { corridas: number; vitorias: number; podios: number; poles: number; pontos: number; titulos: number; temporadas: number; premios: number };
+}
+
+// ---------------------------------------------------------------- cerimonia
+
+export interface Premio {
+  codigo: string;
+  titulo: string;
+  vencedor: string;
+  equipe: string;
+  detalhe: string;
+  criterio: string;
+  jogador: boolean;
+  finalistas: { piloto: string; equipe: string; nota: number }[];
+}
+
+export interface Ceremony {
+  nome: string;
+  ano: number;
+  piloto: string;
+  equipe: string;
+  numero: number;
+  campeao_jogador: boolean;
+  posicao: number | null;
+  posicao_equipe: number | null;
+  pontos: number;
+  stats: Stats;
+  top3: { piloto: string; equipe: string; pontos: number; vitorias: number; pos: number; jogador: boolean }[];
+  evolucao: { round: number; gp: string; pos: number; pontos: number }[];
+  melhor_corrida: { gp: string; round: number; pos: number; grid: number | null } | null;
+  rival: { piloto: string; equipe: string; pos: number | null; placar: { quali: { voce: number; rival: number }; corrida: { voce: number; rival: number } } } | null;
+  momentos: { ano: number; round: number; gp: string; tipo: string; titulo: string; texto: string }[];
+  premios: Premio[];
+  avaliacao: {
+    nota: number;
+    veredito: string;
+    fala: string;
+    fala_autor: string;
+    componentes: { metas: number; desempenho: number; companheiro: number };
+    metas: { titulo: string; tipo: string; status: string; atual: number | null }[];
+    reputacao: { valor: number; nivel: string; anterior: number | null };
+  };
+  frase_do_ano: { texto: string; manchete: string; gp: string; jornalista: string; veiculo: string } | null;
+  coletiva: { tons: Record<Tom, number>; respondidas: number; puladas: number; ajuste_reputacao: number };
+  relacoes: Relacao[];
+  redes: { inicio: number; fim: number; delta: number; humor_medio: number | null; post_do_ano: SocialPost | null };
+  propostas: { equipe: string; tipo: string; papel: string; status: string }[];
+  proxima_temporada: boolean;
+  vista: boolean;
 }
 
 export function compacto(n: number): string {

@@ -24,6 +24,7 @@ import {
 } from "../lib/api";
 import { useAutoFocus } from "../lib/nav";
 import { Coletiva, ColetivaBanner, HallDaFama, Redes, RedesMini } from "./Midia";
+import { Cerimonia, CerimoniaBanner } from "./Cerimonia";
 
 const TABS = [
   ["visao", "Visão geral"],
@@ -40,6 +41,7 @@ const TABS = [
   ["recordes", "Recordes"],
   ["conquistas", "Conquistas"],
   ["hall", "Hall da fama"],
+  ["cerimonia", "Gala"],
 ] as const;
 
 export default function CareerPage({ ctx, tab: tabInicial }: { ctx: AppCtx; tab?: string }) {
@@ -47,12 +49,19 @@ export default function CareerPage({ ctx, tab: tabInicial }: { ctx: AppCtx; tab?
   const c = ctx.active;
   const [naoLidas, setNaoLidas] = useState(0);
   const [coletiva, setColetiva] = useState(false);
+  const [galaNova, setGalaNova] = useState(false);
   useAutoFocus(tab);
   useEffect(() => {
     if (!c) return;
     get<NewsList>(`/api/careers/${c.id}/news`).then((n) => setNaoLidas(n.nao_lidas)).catch(() => {});
     get<PressList>(`/api/careers/${c.id}/press`).then((p) => setColetiva(!!p.pendente)).catch(() => {});
+    if (c.finished)
+      get<{ vista: boolean }>(`/api/careers/${c.id}/ceremony`).then((g) => setGalaNova(!g.vista)).catch(() => {});
+    else setGalaNova(false);
   }, [c?.id, c?.updated_at, tab]);
+  useEffect(() => {
+    if (c && tab === "cerimonia" && !c.finished) setTab("visao");
+  }, [c?.finished, tab]);
   if (!c) return <p className="muted">Nenhuma carreira ativa.</p>;
 
   return (
@@ -76,7 +85,7 @@ export default function CareerPage({ ctx, tab: tabInicial }: { ctx: AppCtx; tab?
       </div>
 
       <div className="tabs">
-        {TABS.map(([id, nome]) => (
+        {TABS.filter(([id]) => id !== "cerimonia" || c.finished).map(([id, nome]) => (
           <button
             key={id}
             data-nav
@@ -87,11 +96,12 @@ export default function CareerPage({ ctx, tab: tabInicial }: { ctx: AppCtx; tab?
             {nome}
             {id === "noticias" && naoLidas > 0 && tab !== "noticias" && <span className="badge">{naoLidas}</span>}
             {id === "coletiva" && coletiva && tab !== "coletiva" && <span className="badge">!</span>}
+            {id === "cerimonia" && galaNova && tab !== "cerimonia" && <span className="badge">!</span>}
           </button>
         ))}
       </div>
 
-      {tab === "visao" && <Visao ctx={ctx} />}
+      {tab === "visao" && <Visao ctx={ctx} irPara={setTab} />}
       {tab === "briefing" && <BriefingTab ctx={ctx} />}
       {tab === "noticias" && <Noticias ctx={ctx} onLidas={() => setNaoLidas(0)} irPara={setTab} />}
       {tab === "coletiva" && <Coletiva ctx={ctx} />}
@@ -105,13 +115,14 @@ export default function CareerPage({ ctx, tab: tabInicial }: { ctx: AppCtx; tab?
       {tab === "recordes" && <Recordes ctx={ctx} />}
       {tab === "conquistas" && <Conquistas ctx={ctx} />}
       {tab === "hall" && <HallDaFama ctx={ctx} />}
+      {tab === "cerimonia" && c.finished ? <Cerimonia ctx={ctx} /> : null}
     </>
   );
 }
 
 // ---------------------------------------------------------------- visao geral
 
-function Visao({ ctx }: { ctx: AppCtx }) {
+function Visao({ ctx, irPara }: { ctx: AppCtx; irPara: (t: string) => void }) {
   const c = ctx.active!;
   const [desafios, setDesafios] = useState<Challenge[]>([]);
   const [tabela, setTabela] = useState<Standings | null>(null);
@@ -157,9 +168,12 @@ function Visao({ ctx }: { ctx: AppCtx }) {
               {c.champion ? "Campeão do mundo" : `P${eu?.pos ?? "-"} no campeonato`}
             </h2>
             <p className="muted">{c.stats.pontos} pontos, {c.stats.vitorias} vitórias, {c.stats.podios} pódios.</p>
-            {c.season_year < 2026 && (
-              <button className="btn primary" data-nav onClick={próxima}>Seguir para 2026</button>
-            )}
+            <div className="row">
+              <button className="btn primary" data-nav onClick={() => irPara("cerimonia")}>Gala do Paddock</button>
+              {c.season_year < 2026 && (
+                <button className="btn" data-nav onClick={próxima}>Seguir para 2026</button>
+              )}
+            </div>
           </div>
         ) : (
           <div className="panel">
@@ -760,6 +774,7 @@ function Noticias({ ctx, onLidas, irPara }: { ctx: AppCtx; onLidas: () => void; 
   return (
     <div className="grid-2" style={{ gridTemplateColumns: "1.6fr 1fr" }}>
       <div>
+        <CerimoniaBanner ctx={ctx} onIr={() => irPara("cerimonia")} />
         <ColetivaBanner ctx={ctx} onIr={() => irPara("coletiva")} />
         <div className="news-filters">
           {FILTROS.map(([id, nome]) => (

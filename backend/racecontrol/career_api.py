@@ -8,8 +8,8 @@ import threading
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from . import (buttons, career, career_data, coletiva, halldafama, news, season,
-               social, system)
+from . import (buttons, career, career_data, cerimonia, coletiva, halldafama, news,
+               season, social, system)
 
 router = APIRouter(prefix="/api")
 
@@ -237,6 +237,27 @@ def skip_press(cid: int, pid: int):
 @router.get("/careers/{cid}/social")
 def list_social(cid: int):
     return _erro(social.listar, _c(), cid)
+
+
+class SocialPostIn(BaseModel):
+    opcao: str
+
+
+@router.post("/careers/{cid}/social/post")
+def social_post(cid: int, body: SocialPostIn):
+    return _erro(social.postar, _c(), cid, body.opcao)
+
+
+# ------------------------------------------------------------ cerimonia de fim de temporada
+
+@router.get("/careers/{cid}/ceremony")
+def ceremony(cid: int):
+    return _erro(cerimonia.obter, _c(), cid)
+
+
+@router.post("/careers/{cid}/ceremony/seen")
+def ceremony_seen(cid: int):
+    return _erro(cerimonia.marcar_vista, _c(), cid)
 
 
 # ------------------------------------------------------------ hall da fama

@@ -24,8 +24,8 @@ CREATE TABLE IF NOT EXISTS career_social_posts (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     career_id     INTEGER,
     round         INTEGER,
-    origem        TEXT,          -- resultado | coletiva | temporada
-    tipo_autor    TEXT,          -- fa | torcida | jornalista | equipe | piloto
+    origem        TEXT,          -- resultado | coletiva | temporada | jogador | marco
+    tipo_autor    TEXT,          -- fa | torcida | jornalista | equipe | piloto | jogador
     autor         TEXT,
     handle        TEXT,
     texto         TEXT,
@@ -58,6 +58,11 @@ VARIACAO_RESULTADO = {
 VARIACAO_TITULO = 0.15
 VARIACAO_POR_FA = 0.004      # cada ponto de "fas" da coletiva
 VARIACAO_PULAR = -0.003
+MARCOS = (50_000, 100_000, 250_000, 500_000, 1_000_000, 2_000_000, 5_000_000)
+
+# post do proprio jogador depois da corrida (fracao de seguidores)
+VARIACAO_MEU_POST = {"equipe": 0.004, "torcida": 0.006, "desabafo": 0.002,
+                     "provocar": 0.012}
 
 FAS = ["Lu Carvalho", "Pedro Henrique", "Bia Torres", "Caio Mendes", "Jéssica Rocha",
        "Thiago Freitas", "Nanda Souza", "Rafa Oliveira", "Gui Batista", "Carol Nunes",
@@ -154,7 +159,34 @@ def _variar(conn, cid: int, rnd: int, fracao: float, motivo: str) -> int:
     conn.execute("INSERT INTO career_social_followers (career_id, round, seguidores, "
                  "delta, motivo) VALUES (?, ?, ?, ?, ?)",
                  (cid, rnd, novo, novo - atual, motivo))
+    for m in MARCOS:
+        if atual < m <= novo:
+            _marco(conn, cid, rnd, m)
     return novo - atual
+
+
+def compacto(n: int) -> str:
+    if abs(n) >= 1_000_000:
+        v = n / 1_000_000
+        return (f"{v:.1f}".rstrip("0").rstrip(".") + " mi").replace(".", ",")
+    if abs(n) >= 1_000:
+        return f"{round(n / 1_000)} mil"
+    return str(n)
+
+
+def _marco(conn, cid: int, rnd: int, m: int):
+    from . import news
+    c = _one(conn, "SELECT * FROM careers WHERE id = ?", (cid,))
+    rng = random.Random(f"marco:{cid}:{m}")
+    pag, h = rng.choice(PAGINAS)
+    _post(conn, cid, rnd, "marco", "torcida", pag, f"@{h}",
+          f"{c['driver_name']} acaba de passar de {compacto(m)} seguidores na "
+          f"{NOME_REDE}! 🚀", [_tag(_sobrenome(c["driver_name"]))], m * 0.01,
+          "positivo", rng)
+    news._publicar(conn, cid, rnd, "fato", "redes", f"redes:marco:{m}",
+                   f"{c['driver_name']} passa de {compacto(m)} seguidores",
+                   f"Marca atingida na {NOME_REDE}, a rede fictícia do Paddock.",
+                   sujeito=c["driver_name"], origem=c["team_name"])
 
 
 def _post(conn, cid, rnd, origem, tipo_autor, autor, handle, texto, hashtags,
@@ -248,7 +280,8 @@ def ao_fechar_etapa(conn, cid: int, rnd: int, standings: dict) -> int:
     n += 1
 
     # telemetria: vencedor, companheiro
-    venc = comp = None
+    venc = comp = eu = None
+    res: list[dict] = []
     if r["session_uid"]:
         s = _one(conn, "SELECT player_idx FROM sessions WHERE session_uid = ?",
                  (r["session_uid"],))
@@ -300,6 +333,9 @@ def ao_fechar_etapa(conn, cid: int, rnd: int, standings: dict) -> int:
           total * 0.008, HUMOR[classe], rng)
     n += 1
 
+    n += _duelos(conn, cid, rnd, c, r, res, eu, total, tag_gp, rng)
+    n += _analise(conn, cid, rnd, c, r, gp, eu, standings, total, tag_gp, rng)
+
     _variar(conn, cid, rnd, VARIACAO_RESULTADO[classe], f"resultado no {gp}")
 
     # titulo decidido
@@ -311,6 +347,126 @@ def ao_fechar_etapa(conn, cid: int, rnd: int, standings: dict) -> int:
         n += 1
     conn.commit()
     return n
+
+
+def _volta(ms: int | None) -> str | None:
+    if not ms:
+        return None
+    m, resto = divmod(ms, 60_000)
+    return f"{m}:{resto // 1000:02d}.{resto % 1000:03d}"
+
+
+def _duelos(conn, cid, rnd, c, r, res, eu, total, tag_gp, rng) -> int:
+    """Rival da temporada e quem o jogador provocou reagem ao duelo real da
+    corrida (quem chegou na frente sai do resultado gravado)."""
+    if not res or not eu:
+        return 0
+    from . import coletiva, season
+    sob = _sobrenome(c["driver_name"])
+    n = 0
+
+    def frente(nome):
+        x = next((x for x in res if x["driver_name"] == nome
+                  and x["vehicle_idx"] != eu["vehicle_idx"]), None)
+        if not x or not x["position"]:
+            return None, None
+        if r["dnf"]:
+            return False, x
+        return r["position"] < x["position"], x
+
+    feitos = set()
+    for a in coletiva.atritos(conn, cid):
+        if a["tipo"] not in ("piloto", "companheiro") or a["round_ultima"] >= rnd:
+            continue
+        ganhei, x = frente(a["alvo"])
+        if ganhei is None:
+            continue
+        feitos.add(a["alvo"])
+        alvo_sob = _sobrenome(a["alvo"])
+        if ganhei:
+            _post(conn, cid, rnd, "resultado", "piloto", a["alvo"], None,
+                  rng.choice(["Dia ruim. Semana que vem tem mais.",
+                              "Não foi o resultado que eu queria. Seguimos."]),
+                  [tag_gp], total * 0.004, "neutro", rng)
+            nome, h = _fa(rng)
+            _post(conn, cid, rnd, "resultado", "fa", nome, h,
+                  f"{sob} falou e cumpriu: terminou à frente do {alvo_sob} 🔥",
+                  [tag_gp, _tag(sob)], total * 0.004, "positivo", rng)
+        else:
+            _post(conn, cid, rnd, "resultado", "piloto", a["alvo"], None,
+                  rng.choice(["Falar é fácil. Na pista é outra coisa. 😉",
+                              f"P{x['position']}. Alguém aí tinha falado alguma coisa?",
+                              "Respondi onde importa."]),
+                  [tag_gp], total * 0.008, "negativo", rng)
+            nome, h = _fa(rng)
+            _post(conn, cid, rnd, "resultado", "fa", nome, h,
+                  f"Quem fala muito... {sob} ficou atrás do {alvo_sob} hoje.",
+                  [tag_gp, _tag(sob)], total * 0.003, "negativo", rng)
+        n += 2
+
+    rv = season.rival_atual(conn, cid)
+    if rv and rv["piloto"] not in feitos:
+        ganhei, x = frente(rv["piloto"])
+        if ganhei is not None:
+            pl = season.placar_rival(conn, cid, rv["piloto"])["corrida"]
+            rv_sob = _sobrenome(rv["piloto"])
+            if ganhei:
+                txt = rng.choice([f"P{x['position']} hoje. Tem dia que não encaixa.",
+                                  "Não foi o nosso domingo. Bora pra próxima."])
+            else:
+                txt = rng.choice([f"P{x['position']} e mais um duelo pra conta. 😎",
+                                  "Boa corrida hoje. A disputa segue!"])
+            _post(conn, cid, rnd, "resultado", "piloto", rv["piloto"], None, txt,
+                  [tag_gp], total * 0.006, "neutro" if ganhei else "positivo", rng)
+            pag, h = rng.choice(PAGINAS)
+            _post(conn, cid, rnd, "resultado", "torcida", pag, f"@{h}",
+                  f"Duelo {sob} x {rv_sob} na temporada: {pl['voce']} a {pl['rival']}. "
+                  + ("Hoje deu " + (sob if ganhei else rv_sob) + "."),
+                  [tag_gp, _tag(sob), _tag(rv_sob)], total * 0.005, "neutro", rng)
+            n += 2
+    return n
+
+
+def _analise(conn, cid, rnd, c, r, gp, eu, standings, total, tag_gp, rng) -> int:
+    """Jornalistas postam numeros reais da corrida e do campeonato."""
+    p = c["driver_name"]
+    n = 0
+    jornal = rng.sample(JORNALISTAS, k=len(JORNALISTAS))
+    if eu:
+        partes = [f"largou P{eu['grid_position']}" if eu["grid_position"] else None,
+                  "abandonou" if r["dnf"] else f"terminou P{eu['position']}",
+                  _plural_paradas(eu["num_pit_stops"]),
+                  f"melhor volta {_volta(eu['best_lap_ms'])}" if eu["best_lap_ms"] else None]
+        txt = f"Números de {p} no {gp}: " + ", ".join(x for x in partes if x) + "."
+        jn, jh, jv = next(j for j in jornal if j[0] == "Marta Leal")
+        _post(conn, cid, rnd, "resultado", "jornalista", f"{jn} · {jv}", f"@{jh}", txt,
+              [tag_gp], total * 0.002, "neutro", rng)
+        n += 1
+    pil = (standings or {}).get("pilotos") or []
+    me = next((x for x in pil if x["jogador"]), None)
+    if pil and me:
+        lider = pil[0]
+        if me is lider:
+            txt = f"Campeonato depois do {gp}: {p} lidera com {lider['pontos']} pontos"                   + (f", {_pts(lider['pontos'] - pil[1]['pontos'])} à frente de "
+                     f"{pil[1]['piloto']}." if len(pil) > 1 else ".")
+        else:
+            txt = f"Campeonato depois do {gp}: {lider['piloto']} lidera com "                   f"{lider['pontos']} pontos. {p} é P{me['pos']}, com {me['pontos']}."
+        jn, jh, jv = next(j for j in jornal if j[0] == "Otávio Prado")
+        _post(conn, cid, rnd, "resultado", "jornalista", f"{jn} · {jv}", f"@{jh}", txt,
+              [tag_gp, "#Campeonato"], total * 0.002, "neutro", rng)
+        n += 1
+    return n
+
+
+def _pts(n: int) -> str:
+    return f"{n} ponto" if n == 1 else f"{n} pontos"
+
+
+def _plural_paradas(n: int | None) -> str | None:
+    if n is None:
+        return None
+    return "sem parar nos boxes" if n == 0 else \
+        f"{n} parada{'s' if n > 1 else ''} nos boxes"
 
 
 # ------------------------------------------------------------ coletiva
@@ -465,9 +621,176 @@ def listar(conn, cid: int, limite: int = 80) -> dict:
         "posts": _rows(conn, "SELECT * FROM career_social_posts WHERE career_id = ? "
                              "ORDER BY id DESC LIMIT ?", (cid, limite)),
         "em_alta": em_alta(conn, cid),
+        "termometro": termometro(conn, cid),
+        "meu_post": opcoes_post(conn, cid),
     }
 
 
 def ultimos(conn, cid: int, n: int = 3) -> list[dict]:
     return _rows(conn, "SELECT * FROM career_social_posts WHERE career_id = ? "
                        "ORDER BY id DESC LIMIT ?", (cid, n))
+
+
+# ------------------------------------------------------------ termometro da torcida
+
+def _rotulo_humor(v: int) -> str:
+    return ("Em êxtase" if v >= 80 else "Animada" if v >= 60 else "Dividida" if v >= 40
+            else "Impaciente" if v >= 20 else "Revoltada")
+
+
+def termometro(conn, cid: int) -> dict:
+    """Humor da torcida por etapa (0 a 100), pelos posts de fas e paginas."""
+    linhas = _rows(conn, """SELECT round, humor, COUNT(*) n FROM career_social_posts
+                            WHERE career_id = ? AND tipo_autor IN ('fa', 'torcida')
+                            GROUP BY round, humor ORDER BY round""", (cid,))
+    por: dict[int, dict] = {}
+    for x in linhas:
+        por.setdefault(x["round"], {"positivo": 0, "neutro": 0, "negativo": 0})[x["humor"]] \
+            = x["n"]
+    serie = []
+    for rnd, h in sorted(por.items()):
+        tot = sum(h.values())
+        v = round(100 * (h["positivo"] + 0.5 * h["neutro"]) / tot) if tot else 50
+        serie.append({"round": rnd, "valor": v})
+    atual = serie[-1]["valor"] if serie else 50
+    return {"atual": atual, "rotulo": _rotulo_humor(atual), "por_etapa": serie}
+
+
+# ------------------------------------------------------------ post do jogador
+
+def _ultima_corrida(conn, cid: int) -> dict | None:
+    """Ultima etapa com corrida e posts de resultado: e sobre ela que o jogador posta."""
+    x = _one(conn, "SELECT MAX(round) r FROM career_social_posts WHERE career_id = ? "
+                   "AND origem = 'resultado'", (cid,))
+    if not x or x["r"] is None:
+        return None
+    r = _one(conn, "SELECT * FROM career_results WHERE career_id = ? AND round = ? AND "
+                   "kind = 'corrida'", (cid, x["r"]))
+    if not r:
+        return None
+    r["gp_name"] = (_one(conn, "SELECT gp_name FROM career_rounds WHERE career_id = ? "
+                               "AND round = ?", (cid, x["r"])) or {}).get("gp_name") \
+        or f"etapa {x['r']}"
+    return r
+
+
+def _alvo_provocacao(conn, cid: int, r: dict) -> tuple[str, str, int | None] | None:
+    """(nome, tipo, posicao dele na corrida). Rival da temporada, ou o companheiro."""
+    from . import season
+    if not r["session_uid"]:
+        return None
+    s = _one(conn, "SELECT player_idx FROM sessions WHERE session_uid = ?",
+             (r["session_uid"],))
+    res = _rows(conn, "SELECT * FROM results WHERE session_uid = ?", (r["session_uid"],))
+    eu = next((x for x in res if s and x["vehicle_idx"] == s["player_idx"]), None)
+    if not eu:
+        return None
+    rv = season.rival_atual(conn, cid)
+    if rv:
+        x = next((x for x in res if x["driver_name"] == rv["piloto"]
+                  and x["vehicle_idx"] != eu["vehicle_idx"]), None)
+        if x:
+            return x["driver_name"], "piloto", x["position"]
+    x = next((x for x in res if x["team_name"] == eu["team_name"]
+              and x["vehicle_idx"] != eu["vehicle_idx"]), None)
+    return (x["driver_name"], "companheiro", x["position"]) if x else None
+
+
+def opcoes_post(conn, cid: int) -> dict | None:
+    """O que o jogador pode postar sobre a ultima corrida (uma vez por etapa)."""
+    c = _one(conn, "SELECT * FROM careers WHERE id = ?", (cid,))
+    r = _ultima_corrida(conn, cid)
+    if not c or not r:
+        return None
+    if _one(conn, "SELECT id FROM career_social_posts WHERE career_id = ? AND round = ? "
+                  "AND tipo_autor = 'jogador'", (cid, r["round"])):
+        return None
+    e, gp = c["team_name"], r["gp_name"]
+    prox = _one(conn, "SELECT gp_name FROM career_rounds WHERE career_id = ? AND "
+                      "round > ? AND status = 'pending' ORDER BY round LIMIT 1",
+                (cid, r["round"]))
+    res_txt = "Abandono hoje" if r["dnf"] else f"P{r['position']} no {gp}"
+    ops = [{"id": "equipe", "texto": f"{res_txt}. Obrigado, {e}, pelo trabalho do fim de "
+                                     "semana inteiro. 💪"}]
+    if prox:
+        ops.append({"id": "torcida", "texto": f"Que energia dessa torcida no {gp}! "
+                                              f"Próxima parada: {prox['gp_name']}. 🙌"})
+    else:
+        ops.append({"id": "torcida", "texto": "Obrigado por cada mensagem nessa temporada. "
+                                              "Vocês são demais! 🙌"})
+    if r["dnf"] or r["position"] > 10:
+        ops.append({"id": "desabafo", "texto": "Domingo duro. Cabeça erguida, que eu "
+                                               "volto mais forte."})
+    alvo = _alvo_provocacao(conn, cid, r)
+    if alvo:
+        nome, tipo_alvo, pos_ele = alvo
+        sob = _sobrenome(nome)
+        if not r["dnf"] and pos_ele and r["position"] < pos_ele:
+            txt = f"P{r['position']} hoje. Alguém viu o {sob} por aí? 👀"
+        else:
+            txt = f"Hoje foi do {sob}. Aproveita, que dura pouco. 😉"
+        ops.append({"id": "provocar", "texto": txt, "alvo": nome, "tipo_alvo": tipo_alvo})
+    for o in ops:
+        o["alcance"] = "alto" if o["id"] == "provocar" else \
+            "médio" if o["id"] == "torcida" else "baixo"
+    return {"round": r["round"], "gp": gp, "opcoes": ops}
+
+
+def postar(conn, cid: int, opcao: str) -> dict:
+    from . import coletiva
+    c = _one(conn, "SELECT * FROM careers WHERE id = ?", (cid,))
+    if not c:
+        raise KeyError("carreira não existe")
+    d = opcoes_post(conn, cid)
+    if not d:
+        raise ValueError("nada pra postar agora: o próximo post abre depois da corrida")
+    o = next((x for x in d["opcoes"] if x["id"] == opcao), None)
+    if not o:
+        raise ValueError("opção inválida")
+    rnd = d["round"]
+    rng = random.Random(f"meupost:{cid}:{rnd}:{opcao}")
+    total = seguidores(conn, cid)
+    sob = _sobrenome(c["driver_name"])
+    tag_p, tag_gp = _tag(sob), _tag_gp(d["gp"])
+    humor = "neutro" if opcao in ("provocar", "desabafo") else "positivo"
+    _post(conn, cid, rnd, "jogador", "jogador", c["driver_name"], _handle_jogador(c),
+          o["texto"], [tag_gp, tag_p], total * 0.02, humor, rng)
+    if opcao == "equipe":
+        _post(conn, cid, rnd, "jogador", "equipe", c["team_name"], f"@{_slug(c['team_name'])}",
+              f"Juntos, {sob}! 🫡", [_tag(c["team_name"])], total * 0.006, "positivo", rng)
+        nome, h = _fa(rng)
+        _post(conn, cid, rnd, "jogador", "fa", nome, h,
+              f"Piloto que agradece a equipe assim merece tudo. Vai, {sob}!",
+              [tag_p], total * 0.003, "positivo", rng)
+    elif opcao == "torcida":
+        for frase in rng.sample([f"A gente tá contigo, {sob}! ❤️", "Fechado até o fim! 🏁",
+                                 f"Melhor piloto do grid e ainda lembra da torcida. {sob} é "
+                                 "diferente."], k=2):
+            nome, h = _fa(rng)
+            _post(conn, cid, rnd, "jogador", "fa", nome, h, frase, [tag_p],
+                  total * 0.003, "positivo", rng)
+    elif opcao == "desabafo":
+        nome, h = _fa(rng)
+        _post(conn, cid, rnd, "jogador", "fa", nome, h,
+              f"Força, {sob}. Fase ruim passa.", [tag_p], total * 0.002, "positivo", rng)
+    elif opcao == "provocar":
+        alvo = o["alvo"]
+        coletiva.registrar_atrito(conn, cid, rnd, alvo, o["tipo_alvo"])
+        _post(conn, cid, rnd, "jogador", "piloto", alvo, None,
+              rng.choice(["Print tirado. A gente conversa na pista. 📸",
+                          "Engraçado. Te vejo na curva 1.", "🥱"]),
+              [tag_p], total * 0.012, "negativo", rng)
+        a, ha = _fa(rng)
+        b, hb = _fa(rng)
+        _post(conn, cid, rnd, "jogador", "fa", a, ha, f"KKKKKK {sob} não perdoa 🔥",
+              [tag_p], total * 0.006, "positivo", rng)
+        _post(conn, cid, rnd, "jogador", "fa", b, hb,
+              "Isso aí vai dar ruim na próxima corrida...", [tag_p], total * 0.003,
+              "negativo", rng)
+        jn, jh, jv = rng.choice(JORNALISTAS)
+        _post(conn, cid, rnd, "jogador", "jornalista", f"{jn} · {jv}", f"@{jh}",
+              f"Clima esquentando: {c['driver_name']} provoca {alvo} nas redes.",
+              [tag_p], total * 0.004, "neutro", rng)
+    delta = _variar(conn, cid, rnd, VARIACAO_MEU_POST[opcao], "seu post da etapa")
+    conn.commit()
+    return {"seguidores": seguidores(conn, cid), "delta": delta}

@@ -509,3 +509,36 @@ body.overlay-mode #root { background: transparent; }
 .selo.cumprida { color: var(--ok); border-color: var(--ok); }
 .selo.quebrada, .selo.recusada { color: var(--fail); border-color: var(--fail); }
 .news.email b.manchete { font-size: 16px; }
+
+/* ---------------------------------------------------------------- imersao: relacoes, termometro, gala */
+.tag.rel.ativa { color: var(--fail); border-color: rgba(255, 90, 90, 0.4); }
+.tag.rel.ativa.i1 { color: var(--accent-2); border-color: var(--line); }
+.tag.rel.encerrada { color: var(--ok); }
+.meu-post { margin-bottom: 14px; }
+.termo { height: 10px; border-radius: 6px; background: var(--bg-2); margin-top: 10px; overflow: hidden; border: 1px solid var(--line); }
+.termo-fill { height: 100%; background: var(--accent-2); border-radius: 6px; }
+.termo-serie { display: flex; align-items: flex-end; gap: 3px; height: 44px; margin-top: 10px; }
+.termo-serie div { flex: 1; background: var(--accent-2); opacity: 0.7; border-radius: 3px 3px 0 0; }
+.gala-banner { border-color: #ffd34d; }
+.gala-steps { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; }
+.gala-step { background: var(--card); color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; font-size: 13px; cursor: pointer; }
+.gala-step.active { color: #0b0c0f; background: #ffd34d; border-color: #ffd34d; font-weight: 800; }
+.gala-step.done { color: var(--text); }
+.gala-hero { background: radial-gradient(circle at 20% 0%, rgba(255, 211, 77, 0.18), transparent 55%), var(--card); }
+.podio-final { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 16px; }
+.podio-lugar { display: flex; flex-direction: column; gap: 2px; padding: 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg-2); }
+.podio-lugar.p1 { border-color: #ffd34d; }
+.podio-lugar.eu b { color: var(--accent); }
+.podio-pos { font-weight: 900; font-size: 22px; }
+.premios-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.premio { padding: 16px; border-radius: 14px; border: 1px solid var(--line); background: var(--card); animation: premio-in 0.5s ease; }
+.premio.meu { border-color: #ffd34d; background: linear-gradient(160deg, rgba(255, 211, 77, 0.14), var(--card) 60%); }
+.premio.oculto { opacity: 0.45; animation: none; }
+.premio-crit { font-size: 11px; color: var(--muted); margin-top: 10px; line-height: 1.4; }
+.finalistas { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; font-size: 12px; }
+@keyframes premio-in { from { transform: translateY(8px) scale(0.97); opacity: 0; } to { transform: none; opacity: 1; } }
+.nota-grande { font-size: 72px; font-weight: 900; line-height: 1; margin: 8px 0; color: #ffd34d; }
+.fala { margin: 0; padding: 10px 14px; border-left: 3px solid #ffd34d; background: var(--bg-2); border-radius: 0 10px 10px 0; font-size: 15px; line-height: 1.5; }
+.fala span { display: block; font-size: 12px; color: var(--muted); margin-top: 6px; }
+.chart-tip { position: absolute; top: 0; transform: translateX(-50%); background: var(--card-2); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; font-size: 12px; pointer-events: none; white-space: nowrap; }
+.meu-post .tag { white-space: nowrap; flex: none; }
