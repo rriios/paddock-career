@@ -1,8 +1,8 @@
 """Dados fixos do modo carreira: calendarios, equipes e grids por temporada.
 
 Os track_id sao os da spec UDP do F1 25 (ver appendix.TRACKS). O Madring
-(Madrid, 2026) nao tem id conhecido no appendix ainda: fica None e a ligacao
-automatica aceita qualquer pista desconhecida naquela etapa.
+(Madrid, 2026) e o id 42 do PDF do 2026 Season Pack. Carreiras criadas antes
+disso guardaram None nessa etapa; career._pista_bate continua aceitando.
 
 Nomes de piloto seguem o appendix.DRIVERS, que e como eles chegam pela
 telemetria, pra que palpites e comparacoes batam com o resultado gravado.
@@ -52,7 +52,7 @@ CALENDAR_2026 = [
     ("GP da Hungria", 9, False),
     ("GP da Holanda", 26, True),
     ("GP da Itália", 11, False),
-    ("GP da Espanha (Madring)", None, False),
+    ("GP da Espanha (Madring)", 42, False),
     ("GP do Azerbaijão", 20, False),
     ("GP de Singapura", 12, True),
     ("GP dos Estados Unidos", 15, False),

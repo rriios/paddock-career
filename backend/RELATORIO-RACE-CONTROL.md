@@ -178,26 +178,18 @@ frequência e perde `/tmp` e pacotes pip. No Claude Code local isso não é
 problema. Testar a lógica de voz com um script Node isolado funciona bem
 (stub de `Audio` e `SpeechSynthesisUtterance`).
 
-### 6.2 Formato UDP 2026 (contornado, não resolvido nativamente)
+### 6.2 Formato UDP 2026 (resolvido)
 
-O F1 25 com o 2026 Season Pack usa por padrão o "formato UDP 2026", com
-structs diferentes. O parser atual lê o **formato 2025**. Sintoma quando em
-2026: pontos e posições saem trocados (ex: pontos vindo como 8-7-6-5...).
+O parser le os formatos 2025 e 2026 (`packets.LAYOUTS`), escolhendo pelo
+`packet_format` de cada pacote. Fonte: PDF oficial "Data Output from F1 25 2026
+Season Pack" (forum EA). Mudancas do 2026 que afetam o Race Control: 24 carros,
+Participants com ids em uint16 (60 bytes), Motion com forca G em int16 (54),
+Car Status com `m_ersHarvestedLimitPerLap` (59), COLL com severidade. Os testes
+conferem os tamanhos de pacote contra os do PDF.
 
-**Contorno atual:** o usuário deve deixar **UDP Format = 2025** nas config do
-jogo (funciona mesmo com o DLC 2026). O listener avisa no console se detectar
-formato != 2025.
-
-**Solução definitiva (não feita):** implementar o parser do formato 2026.
-Precisa da spec oficial dos novos structs (a página da EA é JS puro, não deu
-para extrair via fetch). Se o Rodrigo baixar o PDF da spec 2026 do fórum EA,
-dá para implementar um parser paralelo e detectar o formato pelo
-`packet_format` do header.
-
-Os **IDs de equipe 2026 já foram adicionados** ao `appendix.py` (deduzidos dos
-dados reais do Rodrigo): 220=Mercedes, 221=Ferrari, 222=Red Bull, 223=Williams,
-224=Aston Martin, 225=Alpine, 226=RB, 227=Haas, 228=McLaren, 229=Audi,
-230=Cadillac.
+IDs de equipe 2026: no formato 2026 sao 476 (Mercedes) a 486 (Cadillac). No
+formato 2025 o campo e uint8 e chega so o byte baixo: 220 a 230 (bate com os
+dados reais do Rodrigo). O `appendix.py` tem os dois.
 
 ### 6.3 Limitações inerentes (não são bugs)
 

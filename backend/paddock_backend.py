@@ -69,7 +69,7 @@ def main():
     import uvicorn
     from fastapi.middleware.cors import CORSMiddleware
 
-    from racecontrol import api, career, career_api, db, listener
+    from racecontrol import api, career, career_api, db, listener, system
 
     career_api.bind(api.conn)
     api.app.include_router(career_api.router)
@@ -77,22 +77,50 @@ def main():
     api.app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"],
                            allow_headers=["*"])
 
-    udp_port = a.udp_port or int(career.get_settings(api.conn)["udp_porta"])
+    def config_udp() -> tuple[int, list]:
+        cfg = career.get_settings(api.conn)
+        porta = a.udp_port or int(cfg["udp_porta"])
+        try:
+            destinos = listener.parse_destinos(cfg.get("udp_repassar", ""), porta)
+        except ValueError as e:
+            log.error("repasse UDP ignorado: %s", e)
+            destinos = []
+        return porta, destinos
 
     if not a.no_capture:
         def captura():
+            ultimo_erro = None
             while True:
+                udp_port, destinos = config_udp()
                 try:
-                    listener.run(port=udp_port, host=a.udp_host, verbose=False)
+                    log.info("captura UDP em %s:%s repasse=%s", a.udp_host,
+                             udp_port, destinos)
+                    ultimo_erro = None
+                    listener.run(port=udp_port, host=a.udp_host, verbose=False,
+                                 repasse=destinos)
+                    log.info("captura reiniciada (configuracao mudou)")
+                except listener.PortaOcupada as e:
+                    dono = system.quem_usa_porta(udp_port)
+                    listener.estado["erro"] = str(e) + (f" por {dono}" if dono else "")
+                    if listener.estado["erro"] != ultimo_erro:
+                        ultimo_erro = listener.estado["erro"]
+                        log.error("captura UDP: %s. Tentando de novo a cada 5s.",
+                                  ultimo_erro)
+                    _esperar_reinicio(5)
                 except OSError as e:
-                    log.error("captura UDP falhou (%s). Outra coisa usa a porta %s? "
-                              "Tentando de novo em 10s.", e, udp_port)
-                    time.sleep(10)
+                    listener.estado["erro"] = f"falha ao abrir a porta {udp_port}: {e}"
+                    log.error("captura UDP falhou (%s). Tentando de novo em 10s.", e)
+                    _esperar_reinicio(10)
                 except Exception:
                     log.exception("captura caiu; reiniciando em 3s")
                     time.sleep(3)
+
+        def _esperar_reinicio(seg: float):
+            # acorda antes se o usuario mudar a porta nas configuracoes
+            listener._reiniciar.wait(seg)
+            listener._reiniciar.clear()
+
         threading.Thread(target=captura, name="captura", daemon=True).start()
-        log.info("captura UDP em %s:%s", a.udp_host, udp_port)
 
     def sincronizar():
         while True:

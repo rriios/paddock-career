@@ -1,4 +1,4 @@
-"""Escuta a telemetria UDP do F1 25 e grava tudo no banco.
+"""Escuta a telemetria UDP do F1 25 (formatos 2025 e 2026) e grava no banco.
 
 Rode isso enquanto o jogo estiver aberto:
 
@@ -11,6 +11,7 @@ Veja o README pra configuracao.
 import argparse
 import socket
 import sys
+import threading
 import time
 
 from . import appendix as ap
@@ -20,9 +21,6 @@ DEFAULT_PORT = 20777
 LIVE_INTERVAL = 1.0   # segundos entre gravacoes do estado ao vivo
 LIVE_TIMEOUT = 15.0   # sem pacote por tanto tempo = corrida nao esta ao vivo
 
-# dispara uma vez por execucao quando o formato UDP nao e o 2025 (usa lista
-# pra ser mutavel dentro de run() sem global)
-_aviso_formato = [False]
 
 
 class Session:
@@ -78,63 +76,171 @@ def _driver_display_name(p: packets.Participant) -> str:
     return p.name or f"Piloto {p.driver_id}"
 
 
-def run(port: int = DEFAULT_PORT, host: str = "0.0.0.0", verbose: bool = True):
-    conn = db.connect()
-    season_id = db.active_season_id(conn)
+class PortaOcupada(OSError):
+    """Outro programa ja escuta a porta UDP pedida."""
+
+
+# Estado da captura pra API mostrar na tela de configuracoes.
+estado: dict = {
+    "escutando": False, "host": None, "porta": None, "erro": None,
+    "formato": None, "formato_ok": None, "pacotes": 0, "ultimo_pacote": None,
+    "repasse": [], "repasse_erros": 0,
+}
+_reiniciar = threading.Event()
+
+
+def reiniciar():
+    """Pede pro run() atual soltar a porta e voltar (mudou porta/repasse)."""
+    _reiniciar.set()
+
+
+def abrir_socket(host: str, port: int) -> socket.socket:
+    """Abre a porta UDP de forma exclusiva.
+
+    Nada de SO_REUSEADDR: no Windows ele deixa dois programas "dividirem" a
+    mesma porta UDP, e cada pacote vai so pra um deles, sem regra. E isso que
+    faz SimHub, CrewChief e o Paddock roubarem pacote um do outro e todo mundo
+    funcionar pela metade. Com SO_EXCLUSIVEADDRUSE ou a porta e nossa ou o bind
+    falha na hora, com mensagem clara.
+    """
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):          # so existe no Windows
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
     # buffer grande: a 60Hz o jogo manda uns 200KB/s e o padrao do sistema
     # e pequeno demais, o que faz perder pacote justamente nas rajadas
     try:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4 * 1024 * 1024)
     except OSError:
         pass
-    sock.settimeout(5.0)
-    sock.bind((host, port))
+    try:
+        sock.bind((host, port))
+    except OSError as e:
+        sock.close()
+        # 10048 = WSAEADDRINUSE, 10013 = WSAEACCES (porta presa em modo
+        # exclusivo por outro programa); 98/48 = EADDRINUSE no Linux/macOS
+        if getattr(e, "winerror", None) in (10048, 10013) or e.errno in (98, 48):
+            raise PortaOcupada(e.errno, f"porta UDP {port} ja esta em uso") from e
+        raise
+    sock.settimeout(1.0)
+    return sock
 
+
+def parse_destinos(texto: str, propria: int | None = None) -> list[tuple[str, int]]:
+    """'20778, 192.168.0.5:20779' -> [('127.0.0.1', 20778), ('192.168.0.5', 20779)].
+
+    Porta sozinha = este PC. Descarta o proprio Paddock (loop infinito)."""
+    out = []
+    for item in (texto or "").replace(";", ",").split(","):
+        item = item.strip()
+        if not item:
+            continue
+        host, _, porta = item.rpartition(":")
+        host = host.strip() or "127.0.0.1"
+        if not porta.strip().isdigit() or not 1 <= int(porta) <= 65535:
+            raise ValueError(f"destino invalido: {item!r} (use porta ou ip:porta)")
+        destino = (host, int(porta))
+        if propria is not None and destino[1] == propria and \
+                host in ("127.0.0.1", "localhost", "0.0.0.0"):
+            raise ValueError(f"o repasse nao pode apontar pra porta do proprio "
+                             f"Paddock ({propria})")
+        if destino not in out:
+            out.append(destino)
+    return out
+
+
+def run(port: int = DEFAULT_PORT, host: str = "0.0.0.0", verbose: bool = True,
+        repasse: list[tuple[str, int]] | None = None):
+    """Escuta a telemetria ate reiniciar() ser chamado (ai retorna).
+
+    `repasse`: destinos que recebem uma copia exata de cada pacote, pra outros
+    programas (SimHub, CrewChief...) continuarem funcionando com o Paddock na
+    porta do jogo.
+    """
+    repasse = list(repasse or [])
+    estado.update(escutando=False, host=host, porta=port, erro=None,
+                  repasse=[f"{h}:{p}" for h, p in repasse])
+    try:
+        sock = abrir_socket(host, port)
+    except PortaOcupada as e:
+        estado["erro"] = str(e)
+        raise
+    _reiniciar.clear()
+    out = socket.socket(socket.AF_INET, socket.SOCK_DGRAM) if repasse else None
+    estado["escutando"] = True
+
+    conn = db.connect()
+    season_id = db.active_season_id(conn)
     print(f"Race Control escutando em {host}:{port}. Ctrl+C para parar.")
+    if repasse:
+        print("  Repassando cada pacote para: "
+              + ", ".join(f"{h}:{p}" for h, p in repasse))
     session: Session | None = None
     last_packet = time.time()
 
-    while True:
-        try:
-            data, _addr = sock.recvfrom(4096)
-            last_packet = time.time()
-        except socket.timeout:
-            # jogo fechou ou voltou pro menu: derruba o placar ao vivo
-            if session and time.time() - last_packet > LIVE_TIMEOUT:
-                db.clear_live(conn)
-                session = None
-            continue
+    try:
+        while not _reiniciar.is_set():
+            try:
+                data, _addr = sock.recvfrom(4096)
+                last_packet = time.time()
+            except socket.timeout:
+                # jogo fechou ou voltou pro menu: derruba o placar ao vivo
+                if session and time.time() - last_packet > LIVE_TIMEOUT:
+                    db.clear_live(conn)
+                    session = None
+                continue
+            except ConnectionResetError:
+                continue   # Windows: ICMP "porta inacessivel" de um envio antigo
 
-        if len(data) < packets.HEADER_SIZE:
-            continue
+            # repassa antes de qualquer parse: os outros programas recebem
+            # exatamente o que o jogo mandou, ate pacote que a gente nao entende
+            for destino in repasse:
+                try:
+                    out.sendto(data, destino)
+                except OSError:
+                    estado["repasse_erros"] += 1
 
-        try:
-            h = packets.parse_header(data)
-        except Exception:
-            continue
+            estado["pacotes"] += 1
+            estado["ultimo_pacote"] = last_packet
 
-        # O parser entende o formato 2025. O 2026 Season Pack usa um layout
-        # diferente que faz os campos serem lidos deslocados (pontos e posicoes
-        # saem errados). Avisa uma vez por execucao em vez de gravar lixo calado.
-        if h.packet_format != 2025 and not _aviso_formato[0]:
-            _aviso_formato[0] = True
-            print(f"\n  ATENCAO: o jogo esta enviando no formato UDP "
-                  f"{h.packet_format}, e o Race Control le o formato 2025.")
-            print(f"  Os resultados podem vir errados (pontos, posicoes).")
-            print(f"  No jogo: Configuracoes > Telemetria UDP > UDP Format > 2025.\n")
+            if len(data) < packets.HEADER_SIZE:
+                continue
 
-        uid = str(h.session_uid)
-        if session is None or session.uid != uid:
-            session = Session(uid)
-            season_id = db.active_season_id(conn)
-            print(f"\nNova sessao detectada: {uid}")
+            try:
+                h = packets.parse_header(data)
+            except Exception:
+                continue
 
-        try:
-            _handle(conn, session, season_id, h, data, verbose)
-        except Exception as exc:  # um pacote torto nao pode derrubar a captura
-            print(f"  erro no pacote {h.packet_id}: {exc}", file=sys.stderr)
+            if estado["formato"] != h.packet_format:
+                estado["formato"] = h.packet_format
+                estado["formato_ok"] = h.packet_format in packets.LAYOUTS
+                if estado["formato_ok"]:
+                    print(f"  Telemetria no formato UDP {h.packet_format}.")
+                else:
+                    print(f"\n  ATENCAO: o jogo esta enviando no formato UDP "
+                          f"{h.packet_format}. O Paddock le "
+                          + " e ".join(map(str, packets.FORMATOS_SUPORTADOS)) + ".")
+                    print("  Os pacotes vao ser ignorados pra nao gravar dado "
+                          "errado. No jogo: Configuracoes > Telemetria > "
+                          "UDP Format > 2026 (ou 2025).\n")
+            if not estado["formato_ok"]:
+                continue
+
+            uid = str(h.session_uid)
+            if session is None or session.uid != uid:
+                session = Session(uid)
+                season_id = db.active_season_id(conn)
+                print(f"\nNova sessao detectada: {uid}")
+
+            try:
+                _handle(conn, session, season_id, h, data, verbose)
+            except Exception as exc:  # um pacote torto nao pode derrubar a captura
+                print(f"  erro no pacote {h.packet_id}: {exc}", file=sys.stderr)
+    finally:
+        estado["escutando"] = False
+        sock.close()
+        if out:
+            out.close()
+        conn.close()
 
 
 def _handle(conn, session: Session, season_id: int, h, data: bytes, verbose: bool):
@@ -563,9 +669,18 @@ def main():
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--host", default="0.0.0.0")
     parser.add_argument("--quiet", action="store_true")
+    parser.add_argument("--repassar", default="",
+                        help="copia cada pacote pra outras portas, ex.: 20778,20779 "
+                             "ou 192.168.0.5:20777")
     args = parser.parse_args()
     try:
-        run(port=args.port, host=args.host, verbose=not args.quiet)
+        run(port=args.port, host=args.host, verbose=not args.quiet,
+            repasse=parse_destinos(args.repassar, args.port))
+    except PortaOcupada as e:
+        print(f"\nERRO: {e}. Outro programa de telemetria (SimHub, CrewChief, "
+              f"F1Laps...) esta usando essa porta.")
+        print("Mude a porta de um dos dois ou use o repasse. Veja o README.")
+        sys.exit(1)
     except KeyboardInterrupt:
         print("\nCaptura encerrada.")
 

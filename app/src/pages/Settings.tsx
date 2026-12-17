@@ -4,6 +4,30 @@ import { API, get, post, put, type ButtonEvents, type Settings, type TelemetrySt
 import { native } from "../lib/native";
 import { useAutoFocus } from "../lib/nav";
 
+function Captura({ c }: { c: NonNullable<TelemetryStatus["captura"]> }) {
+  let texto: string;
+  let ok = false;
+  if (c.erro) texto = `Captura parada: ${c.erro}. Feche o outro programa ou mude a porta e use o repasse abaixo.`;
+  else if (!c.escutando) texto = "Captura iniciando...";
+  else if (c.formato_ok === false)
+    texto = `O jogo está mandando no formato ${c.formato}. O Paddock lê 2025 e 2026: troque o UDP Format no jogo.`;
+  else if (c.recebendo) {
+    ok = true;
+    texto = `Recebendo telemetria na porta ${c.porta} (formato ${c.formato}).`;
+  } else texto = `Escutando na porta ${c.porta}. Nenhum pacote chegando agora (normal com o jogo fechado ou no menu).`;
+  return (
+    <p>
+      <span className={ok ? "ok-text" : c.erro || c.formato_ok === false ? "error" : "muted"}>{texto}</span>
+      {c.repasse.length > 0 && (
+        <span className="muted" style={{ display: "block", fontSize: 12 }}>
+          Repassando para {c.repasse.join(", ")}
+          {c.repasse_erros > 0 ? ` (${c.repasse_erros} falhas de envio)` : ""}
+        </span>
+      )}
+    </p>
+  );
+}
+
 export default function SettingsPage({ ctx }: { ctx: AppCtx }) {
   const [s, setS] = useState<Settings | null>(null);
   const [tele, setTele] = useState<TelemetryStatus | null>(null);
@@ -32,9 +56,28 @@ export default function SettingsPage({ ctx }: { ctx: AppCtx }) {
     return () => clearInterval(t);
   }, []);
 
+  // estado da captura (porta, formato, recebendo ou nao) sempre atualizado
+  useEffect(() => {
+    const t = setInterval(() => {
+      get<TelemetryStatus>("/api/system/telemetry").then(setTele).catch(() => {});
+    }, 4000);
+    return () => clearInterval(t);
+  }, []);
+
   const salvar = async (patch: Partial<Settings>) => {
-    const novo = await put<Settings>("/api/system/settings", patch);
+    let novo: Settings;
+    try {
+      novo = await put<Settings>("/api/system/settings", patch);
+    } catch (e) {
+      setErro((e as Error).message);
+      return;
+    }
+    setErro(null);
     setS(novo);
+    if (patch.udp_porta !== undefined || patch.udp_repassar !== undefined) {
+      // a captura reabre a porta sozinha; da um respiro e mostra o resultado
+      setTimeout(() => get<TelemetryStatus>("/api/system/telemetry").then(setTele).catch(() => {}), 800);
+    }
     if (patch.overlay_ativo !== undefined) native.setOverlayEnabled(novo.overlay_ativo === "1");
   };
 
@@ -84,17 +127,18 @@ export default function SettingsPage({ ctx }: { ctx: AppCtx }) {
                 <button className="btn" data-nav onClick={carregar}>Verificar de novo</button>
               </div>
               {tele.jogo_aberto && <p className="muted">Feche o jogo para o Paddock ajustar o arquivo.</p>}
+              {tele.captura && <Captura c={tele.captura} />}
             </>
           )}
           {msg && <p className="ok-text">{msg}</p>}
           {erro && <p className="error">{erro}</p>}
           <p className="muted" style={{ fontSize: 12, lineHeight: 1.6 }}>
             Pelo menu do jogo: Opções › Configurações › Telemetria. UDP ligado, Broadcast desligado, IP 127.0.0.1,
-            porta {s.udp_porta}, taxa 20Hz e formato <b>2025</b> (mesmo com o pacote 2026). No PS5/Xbox, use o IP
-            deste PC.
+            porta {s.udp_porta}, taxa 20Hz e formato <b>2026</b> (com o pacote 2026) ou <b>2025</b>. No PS5/Xbox, use o
+            IP deste PC.
           </p>
           <div className="field">
-            <label>Porta UDP (reinicie o app ao mudar)</label>
+            <label>Porta UDP do Paddock</label>
             <input
               className="input"
               data-nav
@@ -104,6 +148,22 @@ export default function SettingsPage({ ctx }: { ctx: AppCtx }) {
               onBlur={() => salvar({ udp_porta: s.udp_porta })}
             />
           </div>
+          <div className="field">
+            <label>Repassar a telemetria para (SimHub, CrewChief...)</label>
+            <input
+              className="input"
+              data-nav
+              placeholder="ex.: 20778, 20779"
+              value={s.udp_repassar}
+              onChange={(e) => setS({ ...s, udp_repassar: e.target.value })}
+              onBlur={() => salvar({ udp_repassar: s.udp_repassar })}
+            />
+          </div>
+          <p className="muted" style={{ fontSize: 12, lineHeight: 1.6 }}>
+            O jogo só manda pra uma porta, e dois programas não podem dividir a mesma. Deixe o jogo mandando pro Paddock
+            e coloque aqui a porta de cada outro programa (configure a mesma porta lá nele). O Paddock entrega uma cópia
+            exata de cada pacote. Porta sozinha = este PC; outro PC: <code>ip:porta</code>.
+          </p>
         </div>
 
         <div className="panel">

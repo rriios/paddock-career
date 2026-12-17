@@ -155,6 +155,7 @@ export interface Settings {
   aceitar_circuito_teste: string;
   overlay_ativo: string;
   udp_porta: string;
+  udp_repassar: string;
   botao_overlay: string;
   botao_pagina: string;
   limite_pneu: string;
@@ -347,6 +348,20 @@ export interface TelemetryStatus {
   ok: boolean;
   mensagem: string;
   pendente?: Record<string, { atual: string; desejado: string }>;
+  captura?: CapturaStatus;
+}
+
+export interface CapturaStatus {
+  escutando: boolean;
+  host: string | null;
+  porta: number | null;
+  erro: string | null;
+  formato: number | null;
+  formato_ok: boolean | null;
+  pacotes: number;
+  recebendo: boolean;
+  repasse: string[];
+  repasse_erros: number;
 }
 
 export interface Overlay {
