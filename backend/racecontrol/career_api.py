@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from . import (buttons, career, career_data, cerimonia, coletiva, halldafama, news,
-               season, social, system)
+from . import (buttons, career, career_data, cerimonia, coletiva, halldafama,
+               listener, news, season, social, system)
 
 router = APIRouter(prefix="/api")
 
@@ -339,14 +340,21 @@ def get_settings():
 
 @router.put("/system/settings")
 def put_settings(body: dict):
+    antes = _erro(career.get_settings, _c())
     _erro(career.set_settings, _c(), body)
-    return _erro(career.get_settings, _c())
+    depois = _erro(career.get_settings, _c())
+    if any(antes.get(k) != depois.get(k) for k in ("udp_porta", "udp_repassar")):
+        listener.reiniciar()    # a captura reabre a porta com a config nova
+    return depois
 
 
 @router.get("/system/telemetry")
 def telemetry_status():
     porta = int(career.get_settings(_c())["udp_porta"])
-    return system.telemetry_status(porta)
+    cap = dict(listener.estado)
+    ult = cap.pop("ultimo_pacote")
+    cap["recebendo"] = bool(ult and time.time() - ult < 5)
+    return system.telemetry_status(porta) | {"captura": cap}
 
 
 @router.post("/system/telemetry/configure")

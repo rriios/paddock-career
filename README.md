@@ -78,7 +78,38 @@ desktop para Windows (Tauri) com o **Race Control** embutido.
   cheia sem borda**; em tela cheia exclusiva o Windows não deixa nada por cima.
 - O jogo não manda pela telemetria as corridas que a IA simula nem o save da
   carreira dele. A carreira do Paddock é paralela e só conta o que foi capturado.
-- Telemetria no **formato UDP 2025** (vale também com o pacote 2026).
+- Telemetria nos **formatos UDP 2026** (padrão do 2026 Season Pack, até 24
+  carros) e **2025**. Outros formatos (2024, 2023) são ignorados com aviso na
+  tela de Configurações, pra não gravar dado errado.
+
+## Usando junto com SimHub, CrewChief e outros programas de telemetria
+
+O F1 25 manda a telemetria pra **um** IP e **uma** porta. Dois programas não
+dividem a mesma porta UDP: no Windows, quando os dois tentam (com
+`SO_REUSEADDR`), cada pacote vai pra só um deles, sem regra, e todo mundo
+funciona pela metade. Era isso que fazia o Paddock e os outros mods brigarem.
+
+Agora o Paddock abre a porta em modo **exclusivo**: ou ela é dele, ou ele avisa
+na hora em Configurações › Telemetria qual programa está segurando a porta. E
+ele **repassa** uma cópia exata de cada pacote pra quantas portas você quiser.
+
+Montagem recomendada (tudo no mesmo PC):
+
+| Programa | Porta |
+| --- | --- |
+| F1 25 (Telemetria UDP) | manda pra `127.0.0.1:20777` |
+| Paddock | escuta `20777`, campo "Repassar" = `20778, 20779` |
+| SimHub (configuração do jogo F1 25 dentro dele) | `20778` |
+| CrewChief (porta UDP do F1 nas propriedades) | `20779` |
+
+Regras: cada programa numa porta diferente, só o Paddock na porta que o jogo
+usa, e o mesmo número de porta no repasse do Paddock e no outro programa.
+Outro PC na rede (ex.: um tablet de dashboard): use `ip:porta` no repasse.
+
+Se preferir que outro programa fique na porta do jogo e repasse pro Paddock
+(SimHub tem repasse próprio), mude a porta do Paddock em Configurações pra que
+ela bata com a porta de saída dele. Mudar a porta ou o repasse vale na hora,
+sem reiniciar o app.
 
 ## Estrutura
 
@@ -107,7 +138,8 @@ cd backend
 pip install -r requirements.txt pytest
 python -m pytest -q tests
 python paddock_backend.py --data-dir ./dados-dev      # API em 127.0.0.1:47820
-python -m racecontrol.simulate corrida                # corrida falsa via UDP
+python -m racecontrol.simulate corrida                # corrida falsa via UDP (formato 2026)
+python -m racecontrol.simulate corrida 2025           # mesma coisa no formato 2025
 
 # interface no navegador (sem compilar o app)
 cd app && npm install && npm run dev                  # http://localhost:1420

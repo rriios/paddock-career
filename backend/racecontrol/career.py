@@ -151,6 +151,8 @@ DEFAULT_SETTINGS = {
     "aceitar_circuito_teste": "0",   # liga o simulador a etapa atual
     "overlay_ativo": "1",
     "udp_porta": "20777",
+    # copia cada pacote pra outros programas: "20778, 192.168.0.5:20777"
+    "udp_repassar": "",
     # botoes "UDP Action" do volante (1 a 12; 0 = desligado)
     "botao_overlay": "1",       # mostra/esconde o overlay
     "botao_pagina": "2",        # troca a pagina do overlay
@@ -189,6 +191,15 @@ def set_settings(conn, values: dict):
             raise ValueError(f"configuração desconhecida: {k}")
         if k.startswith("botao_") and str(v) not in {str(n) for n in range(13)}:
             raise ValueError("botão precisa ser de 0 (desligado) a 12")
+        if k == "udp_porta" and not (str(v).isdigit() and 1024 <= int(v) <= 65535):
+            raise ValueError("porta UDP precisa ser um número de 1024 a 65535")
+        if k == "udp_repassar":
+            from .listener import parse_destinos
+            porta = values.get("udp_porta") or get_settings(conn)["udp_porta"]
+            try:
+                parse_destinos(str(v), int(porta))
+            except ValueError as e:
+                raise ValueError(f"repasse UDP: {e}") from e
         if k == "limite_pneu" and not (str(v).isdigit() and 30 <= int(v) <= 100):
             raise ValueError("limite do pneu precisa ser de 30 a 100%")
         conn.execute("INSERT INTO paddock_settings (key, value) VALUES (?, ?) "
@@ -880,12 +891,16 @@ def _gravar_resultado(conn, career_id, rnd, kind, uid):
     return linha
 
 
+MADRING = 42
+
+
 def _pista_bate(round_row: dict, track_id: int, aceitar_teste: bool) -> bool:
     if aceitar_teste and track_id == TEST_TRACK:
         return True
     if round_row["track_id"] is None:
-        # pista sem id conhecido (ex.: Madring): aceita pista fora do appendix
-        return track_id not in ap.TRACKS
+        # etapa criada quando o Madring ainda nao tinha id: aceita o 42 (id
+        # oficial que veio no PDF do 2026 Season Pack) e pista fora do appendix
+        return track_id == MADRING or track_id not in ap.TRACKS
     return round_row["track_id"] == track_id
 
 

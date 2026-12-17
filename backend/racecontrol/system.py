@@ -28,6 +28,9 @@ DESEJADO = {
     "sendRate": "20",
     "format": "2025",
 }
+# formatos que o Paddock le. Se o jogo ja esta num deles, nao mexe: o 2026 so
+# existe com o 2026 Season Pack, e forcar 2026 num jogo sem ele quebraria.
+FORMATOS_OK = {"2025", "2026"}
 
 UDP_TAG = re.compile(r"<udp\b[^>]*/?>", re.IGNORECASE)
 ATTR = re.compile(r'(\w+)\s*=\s*"([^"]*)"')
@@ -91,9 +94,42 @@ def _ajustes(attrs: dict, porta: int) -> dict:
         real = lower.get(nome.lower())
         if real is None:
             continue
+        if nome == "format" and attrs[real] in FORMATOS_OK:
+            continue
         if attrs[real].lower() != valor.lower():
             mudar[real] = (attrs[real], valor)
     return mudar
+
+
+def quem_usa_porta(porta: int) -> str | None:
+    """Nome do programa que segura a porta UDP (so Windows), ex.: 'SimHubWPF.exe'."""
+    if sys.platform != "win32":
+        return None
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        out = subprocess.run(["netstat", "-ano", "-p", "UDP"], capture_output=True,
+                             text=True, timeout=5, creationflags=flags).stdout
+    except Exception:
+        return None
+    pids = []
+    for linha in out.splitlines():
+        partes = linha.split()
+        # UDP    0.0.0.0:20777    *:*    1234
+        if len(partes) >= 4 and partes[0].upper() == "UDP" \
+                and partes[1].rsplit(":", 1)[-1] == str(porta) \
+                and partes[-1].isdigit() and int(partes[-1]) != os.getpid():
+            pids.append(partes[-1])
+    nomes = []
+    for pid in dict.fromkeys(pids):
+        try:
+            r = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"],
+                               capture_output=True, text=True, timeout=5,
+                               creationflags=flags).stdout.strip()
+        except Exception:
+            continue
+        if r.startswith('"'):
+            nomes.append(r.split('","')[0].strip('"'))
+    return ", ".join(nomes) or None
 
 
 def telemetry_status(porta: int) -> dict:

@@ -1,4 +1,19 @@
-"""Parser dos pacotes UDP do F1 25 (packet format 2025).
+"""Parser dos pacotes UDP do F1 25: formato 2025 e formato 2026.
+
+O F1 25 com o 2026 Season Pack manda o formato 2026 por padrao (o menu
+"UDP Format" ainda deixa escolher 2025 ou 2024). As diferencas que importam
+pra gente, conferidas no PDF oficial "Data Output from F1 25 2026 Season Pack":
+
+- 24 carros por pacote em vez de 22 (Lap Data, Motion, Status, Damage,
+  Classification, Lap Positions);
+- Participants: driverId, networkId e teamId viraram uint16 (60 bytes/carro);
+- Motion: as tres forcas G viraram int16 (54 bytes/carro);
+- Car Status: novo float m_ersHarvestedLimitPerLap (59 bytes/carro);
+- Event COLL ganhou um byte de severidade.
+
+Session, Lap Data (por carro), Car Damage, Final Classification e Session
+History tem o mesmo layout por carro nos dois formatos. Cada parser descobre o
+formato sozinho pelos dois primeiros bytes do pacote.
 
 So parseia o que o Race Control usa: header, Session, Lap Data, Event,
 Participants e Final Classification. Os outros pacotes sao ignorados de
@@ -11,7 +26,7 @@ por isso todo format string comeca com '<'.
 import struct
 from dataclasses import dataclass, field
 
-MAX_CARS = 22
+MAX_CARS = 22   # formato 2025; use layout(data).max_cars para o pacote real
 
 # --- IDs de pacote ---
 PKT_MOTION = 0
@@ -47,6 +62,46 @@ class Header:
 
 def parse_header(data: bytes) -> Header:
     return Header(*struct.unpack_from(_HEADER_FMT, data, 0))
+
+
+# ----------------------------------------------------------------- Layouts
+
+@dataclass(frozen=True)
+class Layout:
+    formato: int
+    max_cars: int
+    participant_fmt: str
+    motion_fmt: str
+    carstatus_fmt: str
+
+
+LAYOUTS = {
+    2025: Layout(2025, 22,
+                 "<BBBBBBB32sBBHBB12s",          # 57 bytes
+                 "<6f6h6f",                      # 60 bytes
+                 "<BBBBBfffHHBBHBBBbfffBfffB"),  # 55 bytes
+    2026: Layout(2026, 24,
+                 "<BHHHBBB32sBBHBB12s",          # 60: ids em uint16
+                 "<6f6h3h3f",                    # 54: forca G em int16
+                 "<BBBBBfffHHBBHBBBbfffBffffB"), # 59: + limite de recarga
+}
+FORMATOS_SUPORTADOS = tuple(sorted(LAYOUTS))
+
+
+def packet_format(data: bytes) -> int:
+    return struct.unpack_from("<H", data, 0)[0]
+
+
+def layout(data: bytes) -> Layout:
+    """Layout do pacote. Formato desconhecido cai no 2025 (o listener ja
+    descarta esses pacotes antes; isso so protege quem chama direto)."""
+    return LAYOUTS.get(packet_format(data), LAYOUTS[2025])
+
+
+def _num_carros(data: bytes, lay: Layout, tamanho: int, extra: int = 0) -> int:
+    """Quantos carros cabem no pacote: o maximo do formato, limitado pelo
+    tamanho real recebido (pacote truncado nao derruba o parser)."""
+    return max(0, min(lay.max_cars, (len(data) - HEADER_SIZE - extra) // tamanho))
 
 
 # ---------------------------------------------------------------- Session
@@ -139,13 +194,16 @@ class Participant:
 
 
 def parse_participants(data: bytes) -> list[Participant]:
+    lay = layout(data)
+    fmt = lay.participant_fmt
+    tamanho = struct.calcsize(fmt)
     num_active = struct.unpack_from("<B", data, HEADER_SIZE)[0]
     out = []
     offset = HEADER_SIZE + 1
-    for idx in range(min(num_active, MAX_CARS)):
+    for idx in range(min(num_active, _num_carros(data, lay, tamanho, 1))):
         (ai, driver_id, _net_id, team_id, _my_team, race_num, nationality,
          raw_name, _telem, _names, _tech, _plat, _ncol, _colours) = \
-            struct.unpack_from(_PARTICIPANT_FMT, data, offset)
+            struct.unpack_from(fmt, data, offset)
         name = raw_name.split(b"\x00")[0].decode("utf-8", errors="replace")
         out.append(Participant(
             vehicle_idx=idx,
@@ -156,7 +214,7 @@ def parse_participants(data: bytes) -> list[Participant]:
             nationality=nationality,
             name=name,
         ))
-        offset += PARTICIPANT_SIZE
+        offset += tamanho
     return out
 
 
@@ -189,7 +247,7 @@ class LapData:
 def parse_lap_data(data: bytes) -> list[LapData]:
     out = []
     offset = HEADER_SIZE
-    for idx in range(MAX_CARS):
+    for idx in range(_num_carros(data, layout(data), LAPDATA_SIZE)):
         f = struct.unpack_from(_LAPDATA_FMT, data, offset)
         out.append(LapData(
             vehicle_idx=idx,
@@ -240,10 +298,13 @@ class CarStatus:
 
 
 def parse_car_status(data: bytes) -> list[CarStatus]:
+    lay = layout(data)
+    tamanho = struct.calcsize(lay.carstatus_fmt)
     out = []
     offset = HEADER_SIZE
-    for idx in range(MAX_CARS):
-        f = struct.unpack_from(_CARSTATUS_FMT, data, offset)
+    for idx in range(_num_carros(data, lay, tamanho)):
+        # os campos que usamos ficam antes do float novo do 2026: mesmos indices
+        f = struct.unpack_from(lay.carstatus_fmt, data, offset)
         out.append(CarStatus(
             vehicle_idx=idx,
             fuel_in_tank=f[5],
@@ -254,7 +315,7 @@ def parse_car_status(data: bytes) -> list[CarStatus]:
             fia_flag=f[16],
             ers_store_energy=f[19],
         ))
-        offset += CARSTATUS_SIZE
+        offset += tamanho
     return out
 
 
@@ -329,12 +390,13 @@ def parse_lap_positions(data: bytes) -> tuple[int, list[list[int]]]:
     O jogo manda no maximo 50 voltas por pacote; corridas mais longas vem
     em dois pacotes com lap_start diferente.
     """
+    carros = layout(data).max_cars
     num_laps, lap_start = struct.unpack_from("<BB", data, HEADER_SIZE)
     offset = HEADER_SIZE + 2
     grid = []
-    for lap in range(min(num_laps, 50)):
-        row = list(struct.unpack_from(f"<{MAX_CARS}B", data,
-                                      offset + lap * MAX_CARS))
+    for lap in range(min(num_laps, 50, (len(data) - offset) // carros)):
+        row = list(struct.unpack_from(f"<{carros}B", data,
+                                      offset + lap * carros))
         grid.append(row)
     return lap_start, grid
 
@@ -366,7 +428,8 @@ def parse_final_classification(data: bytes) -> list[ClassificationEntry]:
     num_cars = struct.unpack_from("<B", data, HEADER_SIZE)[0]
     out = []
     offset = HEADER_SIZE + 1
-    for idx in range(min(num_cars, MAX_CARS)):
+    for idx in range(min(num_cars, _num_carros(data, layout(data),
+                                               CLASSIFICATION_SIZE, 1))):
         (pos, laps, grid, points, pits, status, reason, best_lap,
          total_time, pen_time, num_pen, num_stints,
          _actual, visual, _end_laps) = \
@@ -428,6 +491,8 @@ def parse_event(data: bytes) -> tuple[str, dict]:
         d["sc_type"], d["event_type"] = struct.unpack_from("<BB", data, off)
     elif code == "COLL":
         d["vehicle1_idx"], d["vehicle2_idx"] = struct.unpack_from("<BB", data, off)
+        if packet_format(data) >= 2026 and len(data) > off + 2:
+            d["severity"] = data[off + 2]   # 0 leve, 1 media, 2 forte
     elif code == "BUTN":
         d["buttons"] = struct.unpack_from("<I", data, off)[0]
 
@@ -471,7 +536,7 @@ class CarDamage:
 def parse_car_damage(data: bytes) -> list[CarDamage]:
     out = []
     offset = HEADER_SIZE
-    for idx in range(MAX_CARS):
+    for idx in range(_num_carros(data, layout(data), CARDAMAGE_SIZE)):
         f = struct.unpack_from(_CARDAMAGE_FMT, data, offset)
         out.append(CarDamage(
             vehicle_idx=idx,
@@ -498,10 +563,12 @@ def parse_motion_xz(data: bytes) -> list[tuple[float, float]]:
     X e Z sao o plano do chao; Y e altura. Ver o diagrama de coordenadas
     na spec.
     """
+    lay = layout(data)
+    tamanho = struct.calcsize(lay.motion_fmt)
     out = []
     offset = HEADER_SIZE
-    for _ in range(MAX_CARS):
+    for _ in range(_num_carros(data, lay, tamanho)):
         x, _y, z = struct.unpack_from("<3f", data, offset)
         out.append((x, z))
-        offset += MOTION_SIZE
+        offset += tamanho
     return out

@@ -239,19 +239,12 @@ No F1 25: **Opcoes -> Configuracoes -> Telemetria UDP**
 | UDP IP Address | `127.0.0.1` |
 | UDP Port | `20777` |
 | UDP Send Rate | 20Hz |
-| UDP Format | **2025** |
+| UDP Format | **2026** (com o 2026 Season Pack) ou **2025** |
 
-O formato precisa ser 2025 — este parser segue a spec desse ano. Em 2024 ou
-2023 os dados chegam desalinhados e nada aparece.
-
-**Jogando com o 2026 Season Pack?** O DLC de 2026 usa por padrao o formato UDP
-"2026", que tem um layout de pacote diferente e faz os resultados sairem
-errados (pontos e posicoes trocados). O Race Control le o formato **2025**, que
-o jogo continua oferecendo mesmo com o DLC instalado. Entao, mesmo jogando a
-temporada 2026, deixe **UDP Format em 2025** nas configuracoes de telemetria.
-Os pilotos e equipes de 2026 aparecem normalmente; so o formato do pacote que
-volta pro layout que o Race Control entende. A captura avisa no console se
-detectar um formato diferente de 2025.
+O parser le os dois formatos e descobre sozinho qual chegou pelo header de cada
+pacote. O 2026 traz ate 24 carros, ids de piloto/equipe em 16 bits e as
+equipes novas (Audi, Cadillac). Formatos 2024 e 2023 sao ignorados com aviso no
+console, pra nao gravar dado desalinhado.
 
 ### Jogando no PS5 ou Xbox
 
@@ -308,9 +301,12 @@ A captura precisa estar rodando *e* voce precisa estar numa sessao no jogo.
 Menu principal nao manda telemetria — tem que estar na pista.
 
 **Nao aparece nada mesmo com o jogo rodando**
-Confira o UDP Format em 2025. Depois confira se so tem *uma* coisa escutando a
-porta 20777 — SimHub, F1Laps e afins brigam pela mesma porta. Feche os outros
-ou mude a porta nos dois lados.
+Confira o UDP Format (2026 ou 2025). Depois confira se so tem *uma* coisa
+escutando a porta 20777. A captura agora abre a porta em modo exclusivo e para
+com "porta UDP 20777 ja esta em uso" se outro programa (SimHub, CrewChief,
+F1Laps...) estiver nela. Para usar junto: deixe a captura na porta do jogo e
+repasse pros outros com `python -m racecontrol.listener --repassar 20778,20779`
+(e configure 20778/20779 neles).
 
 **Console nao chega no PC**
 Firewall. Rode o `liberar-firewall.bat` como administrador.

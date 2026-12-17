@@ -3,7 +3,8 @@
 Serve pra testar o Race Control inteiro sem precisar abrir o F1 25.
 Com o listener rodando em outro terminal:
 
-    python -m racecontrol.simulate
+    python -m racecontrol.simulate             # formato UDP 2026 (padrao)
+    python -m racecontrol.simulate corrida 2025
 """
 
 import math
@@ -16,6 +17,15 @@ from . import packets
 
 HOST, PORT = "127.0.0.1", 20777
 SESSION_UID = random.getrandbits(63)
+FORMATO = 2026   # 2025 ou 2026: muda o layout dos pacotes como o jogo faz
+
+
+def _lay() -> packets.Layout:
+    return packets.LAYOUTS[FORMATO]
+
+
+def _carros() -> int:
+    return _lay().max_cars
 
 GRID = [
     (0, 9, 2), (1, 54, 8), (2, 58, 1), (3, 50, 0), (4, 112, 8),
@@ -24,7 +34,7 @@ GRID = [
 
 
 def header(packet_id: int, session_time: float, frame: int) -> bytes:
-    return struct.pack("<HBBBBBQfIIBB", 2025, 25, 1, 0, 1, packet_id,
+    return struct.pack("<HBBBBBQfIIBB", FORMATO, 25, 1, 0, 1, packet_id,
                        SESSION_UID, session_time, frame, frame, 0, 255)
 
 
@@ -42,13 +52,15 @@ def session_packet(t, frame, stype=15, voltas=20):
     # precisao da previsao, dificuldade da IA, 3 ids de save e a janela de
     # pit sugerida (ideal na 8, ultima na 12, volta em P9)
     body += struct.pack("<BB12xBBB", 0, 85, 8, 12, 9)
-    return header(packets.PKT_SESSION, t, frame) + body.ljust(724, b"\x00")
+    # pacote inteiro: 753 bytes no 2025, 926 no 2026 (zonas de aero ativa etc.)
+    tamanho = 926 if FORMATO >= 2026 else 753
+    return header(packets.PKT_SESSION, t, frame) + body.ljust(tamanho - 29, b"\x00")
 
 
 def car_damage_packet(t, frame, lap):
     """Danos que pioram com o tempo. O carro 4 bate na volta 2 e se ferra."""
     body = b""
-    for i in range(22):
+    for i in range(_carros()):
         asa = 0
         motor = min(lap * 4, 95)
         cambio = min(lap * 3, 90)
@@ -74,31 +86,33 @@ def car_damage_packet(t, frame, lap):
 def motion_packet(t, frame, progresso):
     """Carros andando num oval falso, so pra alimentar o mapa."""
     body = b""
-    for i in range(22):
+    for i in range(_carros()):
         ang = (progresso - i * 0.012) * 2 * math.pi
         x = 900 * math.cos(ang)
         z = 520 * math.sin(ang) + 160 * math.sin(2 * ang)
-        body += struct.pack("<6f6h6f", x, 0.0, z, 0.0, 0.0, 0.0,
+        body += struct.pack(_lay().motion_fmt, x, 0.0, z, 0.0, 0.0, 0.0,
                             0, 0, 0, 0, 0, 0,
-                            0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+                            0, 0, 0, 0.0, 0.0, 0.0)
     return header(packets.PKT_MOTION, t, frame) + body
 
 
 def participants_packet(t, frame):
+    fmt = _lay().participant_fmt
     body = struct.pack("<B", len(GRID))
     for _idx, driver_id, team_id in GRID:
+        if FORMATO >= 2026:
+            team_id += 476      # equipes '26: 476 Mercedes ... 485 Audi
         body += struct.pack(
-            "<BBBBBBB32sBBHBB12s",
-            1, driver_id, 0, team_id, 0, driver_id % 99, 9,
+            fmt, 1, driver_id, 0, team_id, 0, driver_id % 99, 9,
             b"", 1, 1, 0, 1, 1, b"\x00" * 12,
         )
-    body += b"\x00" * (packets.PARTICIPANT_SIZE * (22 - len(GRID)))
+    body += b"\x00" * (struct.calcsize(fmt) * (_carros() - len(GRID)))
     return header(packets.PKT_PARTICIPANTS, t, frame) + body
 
 
 def lap_data_packet(t, frame, lap, posicoes):
     body = b""
-    for i in range(22):
+    for i in range(_carros()):
         pos = posicoes[i] if i < len(posicoes) else 0
         body += struct.pack(
             packets._LAPDATA_FMT,
@@ -124,17 +138,17 @@ def event_packet(t, frame, code: str, detail: bytes):
 def car_status_packet(t, frame, lap):
     """Pneu de cada carro. Composto muda depois do pit da volta 6."""
     body = b""
-    for i in range(22):
+    for i in range(_carros()):
         visual = 17 if lap < 6 else 18          # medio -> duro
         idade = lap if lap < 6 else lap - 6
         # 1,6 kg por volta saindo de 32,5 kg: da 20,3 voltas pra 20, apertado
         tanque = max(0.0, 32.5 - lap * 1.6)
-        body += struct.pack(
-            "<BBBBBfffHHBBHBBBbfffBfffB",
-            1, 1, 1, 55, 0, tanque, 110.0, 22.0, 13000, 3000, 8, 1, 0,
-            17 if lap < 6 else 18, visual, idade, 0,
-            500000.0, 120000.0, 4000000.0, 1, 0.0, 0.0, 0.0, 0,
-        )
+        campos = [1, 1, 1, 55, 0, tanque, 110.0, 22.0, 13000, 3000, 8, 1, 0,
+                  17 if lap < 6 else 18, visual, idade, 0,
+                  500000.0, 120000.0, 4000000.0, 1, 0.0, 0.0, 0.0, 0]
+        if FORMATO >= 2026:
+            campos.insert(-2, 9_000_000.0)   # m_ersHarvestedLimitPerLap
+        body += struct.pack(_lay().carstatus_fmt, *campos)
     return header(packets.PKT_CAR_STATUS, t, frame) + body
 
 
@@ -172,9 +186,9 @@ def lap_positions_packet(t, frame, historico):
     """historico = lista de listas: posicao de cada carro em cada volta."""
     body = struct.pack("<BB", len(historico), 0)
     for volta in historico:
-        linha = list(volta) + [0] * (22 - len(volta))
-        body += struct.pack("<22B", *linha)
-    body += b"\x00" * (22 * (50 - len(historico)))
+        linha = list(volta) + [0] * (_carros() - len(volta))
+        body += struct.pack(f"<{_carros()}B", *linha)
+    body += b"\x00" * (_carros() * (50 - len(historico)))
     return header(packets.PKT_LAP_POSITIONS, t, frame) + body
 
 
@@ -199,7 +213,7 @@ def classification_packet(t, frame, order):
             2, b"\x10\x11" + b"\x00" * 6, b"\x10\x11" + b"\x00" * 6,
             b"\x0c\x14" + b"\x00" * 6,
         )
-    body += b"\x00" * (packets.CLASSIFICATION_SIZE * (22 - len(GRID)))
+    body += b"\x00" * (packets.CLASSIFICATION_SIZE * (_carros() - len(GRID)))
     return header(packets.PKT_FINAL_CLASSIFICATION, t, frame) + body
 
 
@@ -232,7 +246,7 @@ def simular_quali():
 def lap_data_packet_quali(t, frame, marcando_idx, melhor_ms):
     """Lap data onde um carro acabou de cruzar a linha com last_lap = melhor."""
     body = b""
-    for i in range(22):
+    for i in range(_carros()):
         last = melhor_ms if i == marcando_idx else (90000 + i * 220)
         body += struct.pack(
             packets._LAPDATA_FMT,
@@ -266,7 +280,7 @@ def simular(stype=15, voltas=20):
 
     roteiro = [
         ("OVTK", lambda: struct.pack("<BB", 1, 2)),
-        ("COLL", lambda: struct.pack("<BB", 4, 6)),
+        ("COLL", lambda: struct.pack("<BBB", 4, 6, 1)),
         ("PENA", lambda: struct.pack("<BBBBBBB", 4, 4, 4, 6, 5, 3, 0)),
         ("SCAR", lambda: struct.pack("<BB", 1, 0)),
         ("SCAR", lambda: struct.pack("<BB", 1, 2)),
@@ -337,7 +351,10 @@ def simular(stype=15, voltas=20):
 
 def main():
     import sys
+    global FORMATO
     modo = sys.argv[1] if len(sys.argv) > 1 else "corrida"
+    if len(sys.argv) > 2:
+        FORMATO = int(sys.argv[2])
     if modo == "quali":
         simular_quali()
     elif modo == "sprint":

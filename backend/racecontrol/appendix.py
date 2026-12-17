@@ -11,7 +11,24 @@ TEAMS = {
     185: "Mercedes '24", 186: "Ferrari '24", 187: "Red Bull Racing '24",
     188: "Williams '24", 189: "Aston Martin '24", 190: "Alpine '24",
     191: "RB '24", 192: "Haas '24", 193: "McLaren '24", 194: "Sauber '24",
-    # F1 25: 2026 Season Pack - grid de 11 equipes.
+    158: "Art GP '24", 159: "Campos '24", 160: "Rodin Motorsport '24",
+    161: "AIX Racing '24", 162: "DAMS '24", 163: "Hitech '24",
+    164: "MP Motorsport '24", 165: "Prema '24", 166: "Trident '24",
+    167: "Van Amersfoort Racing '24", 168: "Invicta '24",
+    # 2026 Season Pack no formato UDP 2026 (teamId em uint16)
+    476: "Mercedes", 477: "Ferrari", 478: "Red Bull Racing", 479: "Williams",
+    480: "Aston Martin", 481: "Alpine", 482: "RB", 483: "Haas",
+    484: "McLaren", 485: "Audi", 486: "Cadillac",
+    465: "Art GP '25", 466: "Campos '25", 467: "Rodin Motorsport '25",
+    468: "AIX Racing '25", 469: "DAMS '25", 470: "Hitech '25",
+    471: "MP Motorsport '25", 472: "Prema '25", 473: "Trident '25",
+    474: "Van Amersfoort Racing '25", 475: "Invicta '25",
+    489: "Art GP '26", 490: "Campos '26", 491: "Rodin Motorsport '26",
+    492: "AIX Racing '26", 493: "DAMS '26", 494: "Hitech '26",
+    495: "MP Motorsport '26", 496: "Prema '26", 497: "Trident '26",
+    498: "Van Amersfoort Racing '26", 499: "Invicta '26",
+    # 2026 Season Pack no formato UDP 2025: o teamId e uint8 la, entao chega
+    # so o byte baixo do id oficial (476 -> 220 ... 486 -> 230).
     220: "Mercedes", 221: "Ferrari", 222: "Red Bull Racing", 223: "Williams",
     224: "Aston Martin", 225: "Alpine", 226: "RB", 227: "Haas",
     228: "McLaren", 229: "Audi", 230: "Cadillac",
@@ -31,6 +48,31 @@ DRIVERS = {
     138: "Dennis Hauger", 147: "Oliver Bearman", 149: "Isack Hadjar",
     160: "Paul Aron", 161: "Gabriel Bortoleto", 162: "Franco Colapinto",
     165: "Andrea Kimi Antonelli", 170: "Sonny Hayes",
+    # pilotos ficticios do jogo e da F2 (tabela do PDF do 2026 Season Pack)
+    20: "Arron Barnes", 21: "Martin Giles", 22: "Alex Murray",
+    23: "Lucas Roth", 24: "Igor Correia", 25: "Sophie Levasseur",
+    26: "Jonas Schiffer", 27: "Alain Forest", 28: "Jay Letourneau",
+    29: "Esto Saari", 30: "Yasar Atiyeh", 31: "Callisto Calabresi",
+    32: "Naota Izumi", 33: "Howard Clarke", 34: "Lars Kaufmann",
+    35: "Marie Laursen", 36: "Flavio Nieves", 38: "Klimek Michalski",
+    39: "Santiago Moreno", 40: "Benjamin Coppens", 41: "Noah Visser",
+    70: "Rashid Nair", 71: "Jack Tremblay", 83: "Juan Manuel Correa",
+    102: "Aidan Jackson", 116: "Richard Verschoor", 127: "Callie Mayer",
+    137: "Amaury Cordeel", 145: "Zane Maloney", 146: "Victor Martins",
+    148: "Jak Crawford", 152: "Roman Stanek", 153: "Kush Maini",
+    156: "Brendon Leigh", 157: "David Tonizza", 158: "Jarno Opmeer",
+    159: "Lucas Blakeley", 163: "Taylor Barnard", 164: "Joshua Durksen",
+    166: "Ritomo Miyata", 167: "Rafael Villagomez", 168: "Zak O'Sullivan",
+    169: "Pepe Marti", 171: "Joshua Pearce", 172: "Callum Voisin",
+    173: "Matias Zagazeta", 174: "Nikola Tsolov", 175: "Tim Tramnitz",
+    185: "Luca Cortez", 186: "Luke Browning", 187: "Cian Shields",
+    188: "Arvid Lindblad", 189: "Dino Beganovic", 190: "Leonardo Fornaroli",
+    191: "Oliver Goethe", 192: "Gabriele Mini", 193: "Sebastian Montoya",
+    194: "Alexander Dunne", 195: "Max Esterson", 196: "Sami Meguetounif",
+    197: "John Bennett", 198: "Emerson Fittipaldi",
+    199: "Tasanopol Inthraphuvasak", 200: "Noel Leon", 201: "Roman Bilinski",
+    202: "Colton Herta", 203: "Rafael Camara", 204: "Mari Boya",
+    205: "Martinius Stenshorne", 206: "Laurens van Hoepen", 207: "Nico Varrone",
 }
 
 TRACKS = {
@@ -41,6 +83,7 @@ TRACKS = {
     20: "Baku", 26: "Zandvoort", 27: "Imola", 29: "Jeddah", 30: "Miami",
     31: "Las Vegas", 32: "Losail", 39: "Silverstone (invertido)",
     40: "Red Bull Ring (invertido)", 41: "Zandvoort (invertido)",
+    42: "Madrid",
     99: "Circuito de Teste",   # so o simulador usa; trackId e int8, entao cabe
 }
 
