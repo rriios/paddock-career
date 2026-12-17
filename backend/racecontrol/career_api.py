@@ -343,25 +343,28 @@ def put_settings(body: dict):
     antes = _erro(career.get_settings, _c())
     _erro(career.set_settings, _c(), body)
     depois = _erro(career.get_settings, _c())
-    if any(antes.get(k) != depois.get(k) for k in ("udp_porta", "udp_repassar")):
+    if any(antes.get(k) != depois.get(k) for k in ("udp_porta", "udp_repassar", "udp_compartilhar")):
         listener.reiniciar()    # a captura reabre a porta com a config nova
     return depois
 
 
 @router.get("/system/telemetry")
 def telemetry_status():
-    porta = int(career.get_settings(_c())["udp_porta"])
+    cfg = career.get_settings(_c())
+    porta = int(cfg["udp_porta"])
     cap = dict(listener.estado)
     ult = cap.pop("ultimo_pacote")
     cap["recebendo"] = bool(ult and time.time() - ult < 5)
-    return system.telemetry_status(porta) | {"captura": cap}
+    return system.telemetry_status(porta, cfg["udp_compartilhar"] == "1") | \
+        {"captura": cap}
 
 
 @router.post("/system/telemetry/configure")
 def telemetry_configure():
-    porta = int(career.get_settings(_c())["udp_porta"])
+    cfg = career.get_settings(_c())
     try:
-        return system.configure_telemetry(porta)
+        return system.configure_telemetry(int(cfg["udp_porta"]),
+                                          cfg["udp_compartilhar"] == "1")
     except system.TelemetryConfigError as e:
         raise HTTPException(409, str(e))
 

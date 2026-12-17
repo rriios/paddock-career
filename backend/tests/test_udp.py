@@ -247,3 +247,53 @@ def test_config_do_jogo_aceita_2025_e_2026_e_corrige_o_resto():
     assert system._ajustes(base | {"format": "2025"}, 20777) == {}
     assert system._ajustes(base | {"format": "2024"}, 20777) == \
         {"format": ("2024", "2025")}
+
+
+# ------------------------------------------------------------ porta compartilhada
+
+def test_compartilhar_deixa_dois_programas_na_mesma_porta():
+    outro = listener.abrir_socket("127.0.0.1", 0, compartilhar=True)   # "SimHub"
+    porta = outro.getsockname()[1]
+    try:
+        nosso = listener.abrir_socket("127.0.0.1", porta, compartilhar=True)
+        nosso.close()
+        # sem compartilhar continua recusando com erro claro
+        with pytest.raises(listener.PortaOcupada):
+            listener.abrir_socket("127.0.0.1", porta)
+    finally:
+        outro.close()
+
+
+def test_compartilhar_nao_fura_porta_exclusiva():
+    exclusivo = listener.abrir_socket("127.0.0.1", 0)
+    porta = exclusivo.getsockname()[1]
+    try:
+        with pytest.raises(listener.PortaOcupada):
+            listener.abrir_socket("127.0.0.1", porta, compartilhar=True)
+    finally:
+        exclusivo.close()
+
+
+def test_mensagem_de_porta_ocupada_nomeia_o_programa_e_as_saidas():
+    m = listener.mensagem_porta_ocupada(20777, "SimHubWPF.exe", False)
+    assert "SimHubWPF.exe" in m and "Repassar para" in m and "Compartilhar porta" in m
+    assert "Broadcast" in m
+    sem_nome = listener.mensagem_porta_ocupada(20777, None, True)
+    assert "SimHub" in sem_nome and "exclusivo" in sem_nome
+
+
+def test_settings_compartilhar(conn):
+    assert career.get_settings(conn)["udp_compartilhar"] == "0"
+    career.set_settings(conn, {"udp_compartilhar": "1"})
+    assert career.get_settings(conn)["udp_compartilhar"] == "1"
+    with pytest.raises(ValueError):
+        career.set_settings(conn, {"udp_compartilhar": "sim"})
+
+
+def test_config_do_jogo_em_broadcast_quando_compartilha():
+    attrs = {"enabled": "true", "broadcast": "false", "ip": "192.168.0.9",
+             "port": "20777", "sendRate": "20", "format": "2026"}
+    assert system._ajustes(attrs, 20777, broadcast=True) == \
+        {"broadcast": ("false", "true")}          # IP nao importa em broadcast
+    assert system._ajustes(attrs, 20777) == \
+        {"ip": ("192.168.0.9", "127.0.0.1")}

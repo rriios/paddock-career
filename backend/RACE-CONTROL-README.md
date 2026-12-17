@@ -306,7 +306,8 @@ escutando a porta 20777. A captura agora abre a porta em modo exclusivo e para
 com "porta UDP 20777 ja esta em uso" se outro programa (SimHub, CrewChief,
 F1Laps...) estiver nela. Para usar junto: deixe a captura na porta do jogo e
 repasse pros outros com `python -m racecontrol.listener --repassar 20778,20779`
-(e configure 20778/20779 neles).
+(e configure 20778/20779 neles). Ou, com o UDP Broadcast ligado no jogo,
+divida a porta: `python -m racecontrol.listener --compartilhar`.
 
 **Console nao chega no PC**
 Firewall. Rode o `liberar-firewall.bat` como administrador.

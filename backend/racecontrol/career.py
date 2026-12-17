@@ -153,6 +153,9 @@ DEFAULT_SETTINGS = {
     "udp_porta": "20777",
     # copia cada pacote pra outros programas: "20778, 192.168.0.5:20777"
     "udp_repassar": "",
+    # "1" = divide a porta com outros programas (SO_REUSEADDR). So e confiavel
+    # com o UDP Broadcast ligado no jogo; o padrao e porta exclusiva + repasse.
+    "udp_compartilhar": "0",
     # botoes "UDP Action" do volante (1 a 12; 0 = desligado)
     "botao_overlay": "1",       # mostra/esconde o overlay
     "botao_pagina": "2",        # troca a pagina do overlay
@@ -193,6 +196,8 @@ def set_settings(conn, values: dict):
             raise ValueError("botão precisa ser de 0 (desligado) a 12")
         if k == "udp_porta" and not (str(v).isdigit() and 1024 <= int(v) <= 65535):
             raise ValueError("porta UDP precisa ser um número de 1024 a 65535")
+        if k == "udp_compartilhar" and str(v) not in ("0", "1"):
+            raise ValueError("compartilhar porta precisa ser 0 ou 1")
         if k == "udp_repassar":
             from .listener import parse_destinos
             porta = values.get("udp_porta") or get_settings(conn)["udp_porta"]

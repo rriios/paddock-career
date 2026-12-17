@@ -106,6 +106,22 @@ Regras: cada programa numa porta diferente, só o Paddock na porta que o jogo
 usa, e o mesmo número de porta no repasse do Paddock e no outro programa.
 Outro PC na rede (ex.: um tablet de dashboard): use `ip:porta` no repasse.
 
+### Alternativa: compartilhar a porta (modo broadcast)
+
+Em Configurações › Telemetria, **Compartilhar porta (modo broadcast)** faz o
+Paddock dividir a porta com os outros programas em vez de prendê-la só pra ele.
+Pra isso funcionar:
+
+1. No jogo, ligue **UDP Broadcast** (o IP deixa de importar; "Configurar
+   automaticamente" faz isso quando a opção está ligada).
+2. Todos os programas na mesma porta (ex.: 20777).
+3. Os outros programas também precisam abrir a porta em modo compartilhado. Se
+   algum prende a porta só pra ele, o Paddock avisa e aí o caminho é o repasse.
+
+Sem o broadcast, compartilhar não resolve: o Windows entrega cada pacote
+unicast pra um programa só, e todos perdem dado. Por isso o padrão continua
+sendo porta exclusiva + repasse.
+
 Se preferir que outro programa fique na porta do jogo e repasse pro Paddock
 (SimHub tem repasse próprio), mude a porta do Paddock em Configurações pra que
 ela bata com a porta de saída dele. Mudar a porta ou o repasse vale na hora,

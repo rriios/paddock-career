@@ -7,13 +7,13 @@ import { useAutoFocus } from "../lib/nav";
 function Captura({ c }: { c: NonNullable<TelemetryStatus["captura"]> }) {
   let texto: string;
   let ok = false;
-  if (c.erro) texto = `Captura parada: ${c.erro}. Feche o outro programa ou mude a porta e use o repasse abaixo.`;
+  if (c.erro) texto = `Captura parada. ${c.erro}`;
   else if (!c.escutando) texto = "Captura iniciando...";
   else if (c.formato_ok === false)
     texto = `O jogo está mandando no formato ${c.formato}. O Paddock lê 2025 e 2026: troque o UDP Format no jogo.`;
   else if (c.recebendo) {
     ok = true;
-    texto = `Recebendo telemetria na porta ${c.porta} (formato ${c.formato}).`;
+    texto = `Recebendo telemetria na porta ${c.porta}${c.compartilhada ? " (compartilhada)" : ""} (formato ${c.formato}).`;
   } else texto = `Escutando na porta ${c.porta}. Nenhum pacote chegando agora (normal com o jogo fechado ou no menu).`;
   return (
     <p>
@@ -74,7 +74,7 @@ export default function SettingsPage({ ctx }: { ctx: AppCtx }) {
     }
     setErro(null);
     setS(novo);
-    if (patch.udp_porta !== undefined || patch.udp_repassar !== undefined) {
+    if (patch.udp_porta !== undefined || patch.udp_repassar !== undefined || patch.udp_compartilhar !== undefined) {
       // a captura reabre a porta sozinha; da um respiro e mostra o resultado
       setTimeout(() => get<TelemetryStatus>("/api/system/telemetry").then(setTele).catch(() => {}), 800);
     }
@@ -163,6 +163,22 @@ export default function SettingsPage({ ctx }: { ctx: AppCtx }) {
             O jogo só manda pra uma porta, e dois programas não podem dividir a mesma. Deixe o jogo mandando pro Paddock
             e coloque aqui a porta de cada outro programa (configure a mesma porta lá nele). O Paddock entrega uma cópia
             exata de cada pacote. Porta sozinha = este PC; outro PC: <code>ip:porta</code>.
+          </p>
+          <div className="row">
+            <button
+              className={`btn ${sim(s.udp_compartilhar) ? "primary" : ""}`}
+              data-nav
+              onClick={() => salvar({ udp_compartilhar: sim(s.udp_compartilhar) ? "0" : "1" })}
+            >
+              Compartilhar porta (modo broadcast): {sim(s.udp_compartilhar) ? "ligado" : "desligado"}
+            </button>
+          </div>
+          <p className="muted" style={{ fontSize: 12, lineHeight: 1.6 }}>
+            Alternativa ao repasse: o Paddock divide a porta {s.udp_porta} com os outros programas. Só funciona direito com
+            o <b>UDP Broadcast ligado no jogo</b>: em broadcast cada pacote chega inteiro em todos. Com o broadcast
+            desligado, o Windows sorteia cada pacote pra um programa só e todo mundo perde dado. Os outros programas
+            também precisam aceitar porta compartilhada; se um deles prende a porta só pra ele, use o repasse.
+            {sim(s.udp_compartilhar) && " \"Configurar automaticamente\" agora liga o Broadcast no jogo."}
           </p>
         </div>
 

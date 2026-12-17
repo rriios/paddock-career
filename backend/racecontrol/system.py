@@ -85,9 +85,15 @@ def _ler_udp(xml: str) -> dict | None:
     return dict(ATTR.findall(m.group(0)))
 
 
-def _ajustes(attrs: dict, porta: int) -> dict:
-    """{atributo: (atual, desejado)} só do que precisa mudar."""
+def _ajustes(attrs: dict, porta: int, broadcast: bool = False) -> dict:
+    """{atributo: (atual, desejado)} só do que precisa mudar.
+
+    broadcast=True (porta compartilhada): o jogo manda pra rede inteira e o IP
+    deixa de importar, entao nao mexe nele."""
     desejado = dict(DESEJADO, port=str(porta))
+    if broadcast:
+        desejado["broadcast"] = "true"
+        del desejado["ip"]
     mudar = {}
     lower = {k.lower(): k for k in attrs}
     for nome, valor in desejado.items():
@@ -132,7 +138,7 @@ def quem_usa_porta(porta: int) -> str | None:
     return ", ".join(nomes) or None
 
 
-def telemetry_status(porta: int) -> dict:
+def telemetry_status(porta: int, broadcast: bool = False) -> dict:
     p = find_config()
     base = {"config_encontrada": bool(p), "caminho": str(p) if p else None,
             "jogo_aberto": game_running(), "porta_app": porta}
@@ -143,14 +149,14 @@ def telemetry_status(porta: int) -> dict:
     attrs = _ler_udp(_ler(p)[0])
     if attrs is None:
         return base | {"ok": False, "mensagem": "O arquivo não tem a seção de UDP."}
-    mudar = _ajustes(attrs, porta)
+    mudar = _ajustes(attrs, porta, broadcast)
     return base | {"ok": not mudar, "atual": attrs,
                    "pendente": {k: {"atual": a, "desejado": d} for k, (a, d) in mudar.items()},
                    "mensagem": "Telemetria pronta" if not mudar
                    else "A telemetria do jogo precisa de ajuste"}
 
 
-def configure_telemetry(porta: int) -> dict:
+def configure_telemetry(porta: int, broadcast: bool = False) -> dict:
     if game_running():
         raise TelemetryConfigError("Feche o F1 25 antes: o jogo sobrescreve esse "
                                    "arquivo enquanto está aberto.")
@@ -162,7 +168,7 @@ def configure_telemetry(porta: int) -> dict:
     if not m:
         raise TelemetryConfigError("O arquivo não tem a seção de UDP.")
     attrs = dict(ATTR.findall(m.group(0)))
-    mudar = _ajustes(attrs, porta)
+    mudar = _ajustes(attrs, porta, broadcast)
     if not mudar:
         return {"alterado": False, "mensagem": "Já estava tudo certo."}
     tag = m.group(0)
