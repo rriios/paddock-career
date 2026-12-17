@@ -77,7 +77,7 @@ def main():
     api.app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"],
                            allow_headers=["*"])
 
-    def config_udp() -> tuple[int, list]:
+    def config_udp() -> tuple[int, list, bool]:
         cfg = career.get_settings(api.conn)
         porta = a.udp_port or int(cfg["udp_porta"])
         try:
@@ -85,23 +85,25 @@ def main():
         except ValueError as e:
             log.error("repasse UDP ignorado: %s", e)
             destinos = []
-        return porta, destinos
+        return porta, destinos, cfg.get("udp_compartilhar") == "1"
 
     if not a.no_capture:
         def captura():
             ultimo_erro = None
             while True:
-                udp_port, destinos = config_udp()
+                udp_port, destinos, compartilhar = config_udp()
                 try:
-                    log.info("captura UDP em %s:%s repasse=%s", a.udp_host,
-                             udp_port, destinos)
+                    log.info("captura UDP em %s:%s repasse=%s compartilhada=%s",
+                             a.udp_host, udp_port, destinos, compartilhar)
                     ultimo_erro = None
                     listener.run(port=udp_port, host=a.udp_host, verbose=False,
-                                 repasse=destinos)
+                                 repasse=destinos, compartilhar=compartilhar)
                     log.info("captura reiniciada (configuracao mudou)")
-                except listener.PortaOcupada as e:
+                except listener.PortaOcupada:
                     dono = system.quem_usa_porta(udp_port)
-                    listener.estado["erro"] = str(e) + (f" por {dono}" if dono else "")
+                    listener.estado["dono"] = dono
+                    listener.estado["erro"] = listener.mensagem_porta_ocupada(
+                        udp_port, dono, compartilhar)
                     if listener.estado["erro"] != ultimo_erro:
                         ultimo_erro = listener.estado["erro"]
                         log.error("captura UDP: %s. Tentando de novo a cada 5s.",

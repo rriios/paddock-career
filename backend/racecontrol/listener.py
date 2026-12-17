@@ -84,7 +84,7 @@ class PortaOcupada(OSError):
 estado: dict = {
     "escutando": False, "host": None, "porta": None, "erro": None,
     "formato": None, "formato_ok": None, "pacotes": 0, "ultimo_pacote": None,
-    "repasse": [], "repasse_erros": 0,
+    "repasse": [], "repasse_erros": 0, "compartilhada": False, "dono": None,
 }
 _reiniciar = threading.Event()
 
@@ -94,17 +94,23 @@ def reiniciar():
     _reiniciar.set()
 
 
-def abrir_socket(host: str, port: int) -> socket.socket:
-    """Abre a porta UDP de forma exclusiva.
+def abrir_socket(host: str, port: int, compartilhar: bool = False) -> socket.socket:
+    """Abre a porta UDP.
 
-    Nada de SO_REUSEADDR: no Windows ele deixa dois programas "dividirem" a
-    mesma porta UDP, e cada pacote vai so pra um deles, sem regra. E isso que
-    faz SimHub, CrewChief e o Paddock roubarem pacote um do outro e todo mundo
-    funcionar pela metade. Com SO_EXCLUSIVEADDRUSE ou a porta e nossa ou o bind
-    falha na hora, com mensagem clara.
+    Padrao (compartilhar=False): porta exclusiva. Nada de SO_REUSEADDR: no
+    Windows ele deixa dois programas "dividirem" a mesma porta, e com o jogo
+    mandando pra um IP (unicast) cada pacote vai so pra um deles, sem regra.
+    E isso que faz SimHub, CrewChief e o Paddock roubarem pacote um do outro.
+    Com SO_EXCLUSIVEADDRUSE ou a porta e nossa ou o bind falha na hora.
+
+    compartilhar=True: SO_REUSEADDR, pra dividir a porta com outros programas.
+    So e confiavel com o jogo em Broadcast: pacote de broadcast chega inteiro
+    em todo socket da porta; unicast continua sendo sorteado entre eles.
     """
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):          # so existe no Windows
+    if compartilhar:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    elif hasattr(socket, "SO_EXCLUSIVEADDRUSE"):        # so existe no Windows
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
     # buffer grande: a 60Hz o jogo manda uns 200KB/s e o padrao do sistema
     # e pequeno demais, o que faz perder pacote justamente nas rajadas
@@ -123,6 +129,20 @@ def abrir_socket(host: str, port: int) -> socket.socket:
         raise
     sock.settimeout(1.0)
     return sock
+
+
+def mensagem_porta_ocupada(porta: int, dono: str | None, compartilhar: bool) -> str:
+    """Texto pro usuario: quem segura a porta e as duas saidas possiveis."""
+    quem = dono or "outro programa de telemetria (SimHub, CrewChief, F1Laps...)"
+    if compartilhar:
+        return (f"A porta {porta} esta presa por {quem} em modo exclusivo, entao "
+                f"nem compartilhando da pra entrar. Feche esse programa ou mude a "
+                f"porta dele, ou use o repasse: Paddock sozinho na {porta} e o "
+                f"outro programa numa porta diferente.")
+    return (f"A porta {porta} esta ocupada por {quem}. Duas saidas: (1) repasse: "
+            f"deixe o Paddock sozinho na {porta}, mude o outro programa pra outra "
+            f"porta (ex.: {porta + 1}) e coloque essa porta em \"Repassar para\"; "
+            f"ou (2) ligue \"Compartilhar porta\" aqui e o UDP Broadcast no jogo.")
 
 
 def parse_destinos(texto: str, propria: int | None = None) -> list[tuple[str, int]]:
@@ -149,7 +169,7 @@ def parse_destinos(texto: str, propria: int | None = None) -> list[tuple[str, in
 
 
 def run(port: int = DEFAULT_PORT, host: str = "0.0.0.0", verbose: bool = True,
-        repasse: list[tuple[str, int]] | None = None):
+        repasse: list[tuple[str, int]] | None = None, compartilhar: bool = False):
     """Escuta a telemetria ate reiniciar() ser chamado (ai retorna).
 
     `repasse`: destinos que recebem uma copia exata de cada pacote, pra outros
@@ -157,12 +177,13 @@ def run(port: int = DEFAULT_PORT, host: str = "0.0.0.0", verbose: bool = True,
     porta do jogo.
     """
     repasse = list(repasse or [])
-    estado.update(escutando=False, host=host, porta=port, erro=None,
+    estado.update(escutando=False, host=host, porta=port, erro=None, dono=None,
+                  compartilhada=compartilhar,
                   repasse=[f"{h}:{p}" for h, p in repasse])
     try:
-        sock = abrir_socket(host, port)
-    except PortaOcupada as e:
-        estado["erro"] = str(e)
+        sock = abrir_socket(host, port, compartilhar)
+    except PortaOcupada:
+        estado["erro"] = mensagem_porta_ocupada(port, None, compartilhar)
         raise
     _reiniciar.clear()
     out = socket.socket(socket.AF_INET, socket.SOCK_DGRAM) if repasse else None
@@ -170,7 +191,8 @@ def run(port: int = DEFAULT_PORT, host: str = "0.0.0.0", verbose: bool = True,
 
     conn = db.connect()
     season_id = db.active_season_id(conn)
-    print(f"Race Control escutando em {host}:{port}. Ctrl+C para parar.")
+    print(f"Race Control escutando em {host}:{port}"
+          f"{' (porta compartilhada)' if compartilhar else ''}. Ctrl+C para parar.")
     if repasse:
         print("  Repassando cada pacote para: "
               + ", ".join(f"{h}:{p}" for h, p in repasse))
@@ -672,14 +694,16 @@ def main():
     parser.add_argument("--repassar", default="",
                         help="copia cada pacote pra outras portas, ex.: 20778,20779 "
                              "ou 192.168.0.5:20777")
+    parser.add_argument("--compartilhar", action="store_true",
+                        help="divide a porta com outros programas (ligue o UDP "
+                             "Broadcast no jogo)")
     args = parser.parse_args()
     try:
         run(port=args.port, host=args.host, verbose=not args.quiet,
-            repasse=parse_destinos(args.repassar, args.port))
-    except PortaOcupada as e:
-        print(f"\nERRO: {e}. Outro programa de telemetria (SimHub, CrewChief, "
-              f"F1Laps...) esta usando essa porta.")
-        print("Mude a porta de um dos dois ou use o repasse. Veja o README.")
+            repasse=parse_destinos(args.repassar, args.port),
+            compartilhar=args.compartilhar)
+    except PortaOcupada:
+        print("\nERRO: " + mensagem_porta_ocupada(args.port, None, args.compartilhar))
         sys.exit(1)
     except KeyboardInterrupt:
         print("\nCaptura encerrada.")

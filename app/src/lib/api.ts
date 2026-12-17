@@ -156,6 +156,7 @@ export interface Settings {
   overlay_ativo: string;
   udp_porta: string;
   udp_repassar: string;
+  udp_compartilhar: string;
   botao_overlay: string;
   botao_pagina: string;
   limite_pneu: string;
@@ -362,6 +363,8 @@ export interface CapturaStatus {
   recebendo: boolean;
   repasse: string[];
   repasse_erros: number;
+  compartilhada: boolean;
+  dono: string | null;
 }
 
 export interface Overlay {
