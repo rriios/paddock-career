@@ -29,6 +29,7 @@ from . import career_data as cd
 from . import cerimonia
 from . import coletiva
 from . import engineer
+from . import grid as game_grid
 from . import news
 from . import season
 from . import social
@@ -137,7 +138,16 @@ LOOKAHEAD = 3   # se a pista bater com uma das proximas N etapas, pula as do mei
 
 def init(conn: sqlite3.Connection):
     conn.executescript(SCHEMA)
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(careers)")}
+    if "grid_json" not in cols:
+        # grid proprio da carreira (detectado do jogo, com mods). NULL = grid
+        # fixo do ano, como as carreiras antigas
+        conn.execute("ALTER TABLE careers ADD COLUMN grid_json TEXT")
+    if "calendario_livre" not in cols:
+        # 1 = cada fim de semana numa pista fora do calendario vira etapa nova
+        conn.execute("ALTER TABLE careers ADD COLUMN calendario_livre INTEGER DEFAULT 0")
     conn.commit()
+    game_grid.init(conn)
     news.init(conn)
     season.init(conn)
     coletiva.init(conn)
@@ -246,10 +256,55 @@ def _touch(conn, career_id):
 
 # ------------------------------------------------------------ CRUD
 
+def _validar_grid(times: list[dict]) -> list[dict]:
+    out, ids = [], set()
+    for t in times or []:
+        tid = int(t["id"])
+        nome = str(t.get("name") or "").strip()
+        if not nome or tid in ids:
+            raise ValueError("grid com equipe sem nome ou repetida")
+        ids.add(tid)
+        tier = int(t.get("tier") or 2)
+        out.append({"id": tid, "name": nome, "color": t.get("color") or "#8A8F98",
+                    "tier": tier if tier in (1, 2, 3) else 2,
+                    "drivers": [str(d) for d in (t.get("drivers") or [])][:4]})
+    if len(out) < 2:
+        raise ValueError("o grid precisa de pelo menos 2 equipes")
+    return out
+
+
+def _validar_calendario(etapas: list[dict]) -> list[tuple[str, int, bool]]:
+    out = []
+    for e in etapas or []:
+        tid = int(e["track_id"])
+        if not (0 <= tid <= 255):
+            raise ValueError("pista inválida no calendário")
+        gp = str(e.get("gp") or "").strip() or f"GP de {game_grid.nome_padrao_pista(tid)}"
+        out.append((gp[:60], tid, bool(e.get("sprint"))))
+    if len(out) > 30:
+        raise ValueError("calendário com mais de 30 etapas")
+    return out
+
+
 def create(conn, driver_name: str, driver_number: int, team_id: int,
-           season_year: int, parent_id: int | None = None) -> int:
-    temporada = cd.season(season_year)
-    equipe = cd.team(season_year, team_id)
+           season_year: int, parent_id: int | None = None,
+           grid: list[dict] | None = None, calendario: list[dict] | None = None,
+           livre: bool = False) -> int:
+    """grid/calendario None = os fixos do ano. grid vem do que o jogo mostrou
+    (com mods); calendario e a lista editada pelo jogador. livre = etapas
+    nascem conforme ele corre pistas fora do calendario."""
+    if grid is None or calendario is None:
+        temporada = cd.season(season_year)
+    times = _validar_grid(grid) if grid is not None else temporada["teams"]
+    if calendario is not None:
+        etapas = _validar_calendario(calendario)
+    else:
+        etapas = list(temporada["calendar"])
+    if not etapas and not livre:
+        raise ValueError("o calendário precisa de pelo menos uma etapa")
+    if not (2000 <= int(season_year) <= 2100):
+        raise ValueError("ano da temporada inválido")
+    equipe = next((t for t in times if t["id"] == team_id), None)
     if not equipe:
         raise ValueError("equipe inválida para a temporada")
     nome = driver_name.strip()
@@ -259,15 +314,17 @@ def create(conn, driver_name: str, driver_number: int, team_id: int,
         raise ValueError("número deve ser de 1 a 99")
     cur = conn.execute(
         """INSERT INTO careers (driver_name, driver_number, team_id, team_name,
-                                season_year, parent_id)
-           VALUES (?, ?, ?, ?, ?, ?)""",
-        (nome, int(driver_number), team_id, equipe["name"], season_year, parent_id))
+                                season_year, parent_id, grid_json, calendario_livre)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+        (nome, int(driver_number), team_id, equipe["name"], season_year, parent_id,
+         json.dumps(times, ensure_ascii=False) if grid is not None else None,
+         int(bool(livre))))
     cid = cur.lastrowid
     conn.executemany(
         """INSERT INTO career_rounds (career_id, round, gp_name, track_id, has_sprint)
            VALUES (?, ?, ?, ?, ?)""",
         [(cid, i + 1, gp, tid, int(sp))
-         for i, (gp, tid, sp) in enumerate(temporada["calendar"])])
+         for i, (gp, tid, sp) in enumerate(etapas)])
     conn.commit()
     activate(conn, cid)
     _gerar_desafios(conn, cid, 1)
@@ -303,7 +360,10 @@ def get(conn, career_id: int) -> dict | None:
     if not c:
         return None
     c["stats"] = stats(conn, career_id)
-    c["team"] = cd.team(c["season_year"], c["team_id"])
+    c["team"] = cd.team_of(c, c["team_id"])
+    c["teams"] = cd.teams_of(c)
+    c["grid_do_jogo"] = bool(c["grid_json"])
+    c.pop("grid_json", None)
     c["total_rounds"] = _one(conn, "SELECT COUNT(*) n FROM career_rounds "
                                    "WHERE career_id = ?", (career_id,))["n"]
     c["next_round"] = _one(conn, "SELECT * FROM career_rounds WHERE career_id = ? "
@@ -461,7 +521,7 @@ def _meta_posicao(conn, career_id: int) -> int:
     if len(recentes) >= 3:
         media = sum(r["position"] for r in recentes) / 3
         return max(1, round(media) - 1)
-    t = cd.team(c["season_year"], c["team_id"]) or {"tier": 2}
+    t = cd.team_of(c, c["team_id"]) or {"tier": 2}
     return cd.TIER_TARGET[t["tier"]]
 
 
@@ -655,7 +715,7 @@ def grid_names(conn, career_id: int) -> list[str]:
     O piloto que o jogador substitui sai da lista."""
     c = _one(conn, "SELECT * FROM careers WHERE id = ?", (career_id,))
     nomes = [c["driver_name"]]
-    for t in cd.season(c["season_year"])["teams"]:
+    for t in cd.teams_of(c):
         pilotos = list(t["drivers"])
         if t["id"] == c["team_id"]:
             pilotos = pilotos[:1]   # o jogador ocupa a segunda vaga
@@ -802,7 +862,7 @@ def _detectar_troca(conn, cid: int) -> list[dict]:
                         "WHERE career_id = ?", (cid,))
     desde = max(c["created_at"], (ultima and ultima["v"]) or "")
     s = _one(conn, """
-        SELECT s.session_uid, s.track_id, s.started_at, d.team_name
+        SELECT s.session_uid, s.track_id, s.started_at, d.team_name, d.team_id
         FROM sessions s
         JOIN drivers d ON d.session_uid = s.session_uid
                       AND d.vehicle_idx = s.player_idx
@@ -811,8 +871,10 @@ def _detectar_troca(conn, cid: int) -> list[dict]:
         ORDER BY s.started_at DESC LIMIT 1""", (desde,))
     if not s or not s["team_name"] or s["team_name"] == c["team_name"]:
         return []
-    nova = next((t for t in cd.season(c["season_year"])["teams"]
-                 if t["name"] == s["team_name"]), None)
+    nova = next((t for t in cd.teams_of(c) if t["name"] == s["team_name"]), None)
+    if not nova and c["grid_json"] and s["team_id"] is not None:
+        # grid do jogo: equipe que o mod trouxe e ainda nao estava na carreira
+        nova = _incluir_no_grid(conn, c, s["team_id"], s["team_name"])
     if not nova:
         return []     # equipe fora do grid da temporada (custom, classica...)
     aceitar_teste = get_settings(conn)["aceitar_circuito_teste"] == "1"
@@ -909,6 +971,123 @@ def _pista_bate(round_row: dict, track_id: int, aceitar_teste: bool) -> bool:
     return round_row["track_id"] == track_id
 
 
+def _etapa_nova(conn, cid: int, track_id: int, sprint: bool) -> dict:
+    """Calendario livre: o fim de semana numa pista fora do calendario vira a
+    proxima etapa."""
+    n = _one(conn, "SELECT COALESCE(MAX(round), 0) + 1 n FROM career_rounds "
+                   "WHERE career_id = ?", (cid,))["n"]
+    gp = f"GP de {game_grid.nome_pista(conn, track_id)}"
+    conn.execute("INSERT INTO career_rounds (career_id, round, gp_name, track_id, "
+                 "has_sprint) VALUES (?, ?, ?, ?, ?)", (cid, n, gp, track_id, int(sprint)))
+    conn.commit()
+    return _one(conn, "SELECT * FROM career_rounds WHERE career_id = ? AND round = ?",
+                (cid, n))
+
+
+def _incluir_no_grid(conn, c: dict, team_id: int, nome: str | None) -> dict:
+    """Poe no grid da carreira uma equipe que o jogo mostrou (mod, 11a equipe)."""
+    times = cd.teams_of(c)
+    atual = next((t for t in times if t["id"] == team_id), None)
+    if atual:
+        return atual
+    conhecida = next((e for e in game_grid.equipes(conn) if e["id"] == team_id), None)
+    nova = {"id": team_id,
+            "name": nome or game_grid.nome_equipe(conn, team_id),
+            "color": conhecida["color"] if conhecida else "#8A8F98",
+            "tier": conhecida["tier"] if conhecida else 2,
+            "drivers": conhecida["drivers"] if conhecida else []}
+    times.append(nova)
+    conn.execute("UPDATE careers SET grid_json = ? WHERE id = ?",
+                 (json.dumps(times, ensure_ascii=False), c["id"]))
+    conn.commit()
+    c["grid_json"] = json.dumps(times, ensure_ascii=False)
+    return nova
+
+
+def _sincronizar_grid(conn, cid: int, uid: str):
+    """Carreira com grid do jogo: a sessao ligada atualiza o grid (equipe nova
+    entra, pilotos da IA seguem o que o jogo mostrou)."""
+    c = _one(conn, "SELECT * FROM careers WHERE id = ?", (cid,))
+    if not c["grid_json"]:
+        return
+    pilotos = _rows(conn, "SELECT team_id, team_name, name, is_ai FROM drivers "
+                          "WHERE session_uid = ? ORDER BY vehicle_idx", (uid,))
+    if len(pilotos) < game_grid.MIN_CARROS_GRID:
+        return
+    por_equipe: dict[int, dict] = {}
+    for p in pilotos:
+        e = por_equipe.setdefault(p["team_id"], {"nome": p["team_name"], "ia": []})
+        if p["is_ai"]:
+            e["ia"].append(p["name"])
+    times = cd.teams_of(c)
+    ids = {t["id"] for t in times}
+    mudou = False
+    for tid, e in por_equipe.items():
+        if tid not in ids:
+            _incluir_no_grid(conn, c, tid, e["nome"])
+            times = cd.teams_of(c)
+            ids.add(tid)
+        t = next(t for t in times if t["id"] == tid)
+        if e["ia"] and t["drivers"] != e["ia"]:
+            t["drivers"] = e["ia"]
+            mudou = True
+    if mudou:
+        conn.execute("UPDATE careers SET grid_json = ? WHERE id = ?",
+                     (json.dumps(times, ensure_ascii=False), cid))
+        conn.commit()
+
+
+def etapas_editaveis(conn, cid: int) -> int:
+    """Primeira etapa que o jogador ainda pode mudar: as que ja tem sessao,
+    resultado ou status final ficam como estao."""
+    r = _one(conn, """SELECT MAX(round) m FROM (
+                          SELECT round FROM career_rounds WHERE career_id = ?
+                                 AND status != 'pending'
+                          UNION SELECT round FROM career_sessions WHERE career_id = ?
+                                 AND round IS NOT NULL
+                          UNION SELECT round FROM career_results WHERE career_id = ?)""",
+             (cid, cid, cid))
+    return (r["m"] or 0) + 1
+
+
+def editar_calendario(conn, cid: int, etapas: list[dict]) -> list[dict]:
+    """Troca as etapas que ainda nao aconteceram pela lista dada (tirar, pôr,
+    reordenar, marcar sprint). As que ja tem corrida nao mudam."""
+    c = _one(conn, "SELECT * FROM careers WHERE id = ?", (cid,))
+    if not c or c["finished"]:
+        raise ValueError("carreira não existe ou já terminou")
+    novas = _validar_calendario(etapas)
+    primeira = etapas_editaveis(conn, cid)
+    if not novas and primeira == 1 and not c["calendario_livre"]:
+        raise ValueError("o calendário precisa de pelo menos uma etapa")
+    conn.execute("DELETE FROM career_rounds WHERE career_id = ? AND round >= ?",
+                 (cid, primeira))
+    conn.executemany(
+        "INSERT INTO career_rounds (career_id, round, gp_name, track_id, has_sprint) "
+        "VALUES (?, ?, ?, ?, ?)",
+        [(cid, primeira + i, gp, tid, int(sp)) for i, (gp, tid, sp) in enumerate(novas)])
+    # desafios e palpites de etapas que deixaram de existir
+    total = primeira + len(novas)
+    conn.execute("DELETE FROM career_challenges WHERE career_id = ? AND round >= ?",
+                 (cid, total))
+    conn.execute("DELETE FROM career_predictions WHERE career_id = ? AND round >= ?",
+                 (cid, total))
+    conn.commit()
+    pendente = _one(conn, "SELECT round FROM career_rounds WHERE career_id = ? AND "
+                          "status = 'pending' ORDER BY round LIMIT 1", (cid,))
+    if not pendente and not c["calendario_livre"]:
+        _encerrar(conn, cid)
+        cerimonia.gerar(conn, cid)
+    elif not _one(conn, "SELECT 1 FROM career_rounds WHERE career_id = ? AND round = ?",
+                  (cid, c["current_round"])) or c["current_round"] > primeira:
+        atual = pendente["round"] if pendente else primeira
+        conn.execute("UPDATE careers SET current_round = ? WHERE id = ?", (atual, cid))
+        conn.commit()
+        if pendente:
+            _gerar_desafios(conn, cid, atual)
+    return calendar(conn, cid)
+
+
 def sync(conn, career_id: int | None = None) -> list[dict]:
     """Liga sessoes novas a carreira ativa. Devolve o que aconteceu (pra log
     e pros toasts do app)."""
@@ -939,6 +1118,16 @@ def sync(conn, career_id: int | None = None) -> list[dict]:
                           (cid, c["current_round"], LOOKAHEAD))
         alvo = next((r for r in pendentes
                      if _pista_bate(r, s["track_id"], aceitar_teste)), None)
+        livre = bool(c["calendario_livre"])
+        if livre and alvo and s["categoria"] == "sprint" and not alvo["has_sprint"]:
+            conn.execute("UPDATE career_rounds SET has_sprint = 1 WHERE career_id = ? "
+                         "AND round = ?", (cid, alvo["round"]))
+            alvo["has_sprint"] = 1
+        if livre and not alvo and (s["track_id"] != TEST_TRACK or aceitar_teste):
+            alvo = _etapa_nova(conn, cid, s["track_id"], s["categoria"] == "sprint")
+            eventos.append({"tipo": "etapa_criada", "round": alvo["round"],
+                            "gp": alvo["gp_name"]})
+            pendentes = []   # etapa nova nao pula as planejadas
         if not alvo or (s["categoria"] == "sprint" and not alvo["has_sprint"]
                         and s["track_id"] != TEST_TRACK):
             conn.execute("INSERT INTO career_sessions (career_id, session_uid, round, "
@@ -960,6 +1149,7 @@ def sync(conn, career_id: int | None = None) -> list[dict]:
                      "categoria) VALUES (?, ?, ?, ?)",
                      (cid, s["session_uid"], alvo["round"], s["categoria"]))
         conn.commit()
+        _sincronizar_grid(conn, cid, s["session_uid"])
         linha = _gravar_resultado(conn, cid, alvo["round"], s["categoria"],
                                   s["session_uid"])
         eventos.append({"tipo": "sessao_ligada", "round": alvo["round"],
@@ -1023,7 +1213,19 @@ def _avancar(conn, cid: int) -> list[dict]:
         conn.commit()
         _gerar_desafios(conn, cid, prox["round"])
         return []
-    # temporada acabou
+    c = _one(conn, "SELECT calendario_livre FROM careers WHERE id = ?", (cid,))
+    if c["calendario_livre"]:
+        # calendario livre so acaba quando o jogador encerra a temporada; a
+        # proxima etapa nasce no proximo fim de semana corrido
+        n = _one(conn, "SELECT COALESCE(MAX(round), 0) + 1 n FROM career_rounds "
+                       "WHERE career_id = ?", (cid,))["n"]
+        conn.execute("UPDATE careers SET current_round = ? WHERE id = ?", (n, cid))
+        conn.commit()
+        return []
+    return _encerrar(conn, cid)
+
+
+def _encerrar(conn, cid: int) -> list[dict]:
     tabela = standings(conn, cid)
     pil = tabela["pilotos"]
     campeao = int(bool(pil) and pil[0]["jogador"])
@@ -1031,6 +1233,25 @@ def _avancar(conn, cid: int) -> list[dict]:
                  (campeao, cid))
     conn.commit()
     return season.fim_temporada(conn, cid, tabela)
+
+
+def encerrar_temporada(conn, cid: int) -> list[dict]:
+    """Fecha a temporada antes do fim do calendario (ou a de calendario livre).
+    Etapas que faltavam ficam como puladas."""
+    c = _one(conn, "SELECT * FROM careers WHERE id = ?", (cid,))
+    if not c or c["finished"]:
+        raise ValueError("carreira não existe ou já terminou")
+    if not _one(conn, "SELECT 1 FROM career_rounds WHERE career_id = ? AND "
+                      "status = 'done'", (cid,)):
+        raise ValueError("corra pelo menos uma etapa antes de encerrar")
+    conn.execute("UPDATE career_rounds SET status = 'skipped' WHERE career_id = ? "
+                 "AND status = 'pending'", (cid,))
+    conn.execute("UPDATE career_challenges SET status = 'fail' WHERE career_id = ? "
+                 "AND status = 'pending'", (cid,))
+    conn.commit()
+    noticias = _encerrar(conn, cid)
+    cerimonia.gerar(conn, cid)
+    return noticias
 
 
 def skip_round(conn, cid: int, rnd: int):
@@ -1078,13 +1299,22 @@ def next_season(conn, cid: int) -> int:
     if not c or not c["finished"]:
         raise ValueError("termine a temporada antes de seguir pra próxima")
     ano = c["season_year"] + 1
-    if ano not in cd.SEASONS:
-        raise ValueError(f"temporada {ano} ainda não disponível")
-    # equipe com o mesmo nome no ano seguinte (ids mudam entre 2025 e 2026)
-    equipe = next((t for t in cd.season(ano)["teams"] if t["name"] == c["team_name"]),
-                  cd.season(ano)["teams"][0])
+    if not c["grid_json"] and ano in cd.SEASONS:
+        # equipe com o mesmo nome no ano seguinte (ids mudam entre 2025 e 2026)
+        equipe = next((t for t in cd.season(ano)["teams"]
+                       if t["name"] == c["team_name"]), cd.season(ano)["teams"][0])
+        return create(conn, c["driver_name"], c["driver_number"], equipe["id"], ano,
+                      parent_id=cid)
+    # grid do jogo (ou ano sem dados fixos): segue com o grid e o calendario
+    # da temporada que acabou; o jogo atualiza pilotos ao longo do ano
+    times = cd.teams_of(c)
+    etapas = [{"gp": r["gp_name"], "track_id": r["track_id"], "sprint": r["has_sprint"]}
+              for r in _rows(conn, "SELECT * FROM career_rounds WHERE career_id = ? "
+                                   "AND track_id IS NOT NULL ORDER BY round", (cid,))]
+    equipe = next((t for t in times if t["name"] == c["team_name"]), times[0])
     return create(conn, c["driver_name"], c["driver_number"], equipe["id"], ano,
-                  parent_id=cid)
+                  parent_id=cid, grid=times, calendario=etapas,
+                  livre=bool(c["calendario_livre"]))
 
 
 # ------------------------------------------------------------ recordes

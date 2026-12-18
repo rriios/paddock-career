@@ -56,11 +56,9 @@ def _one(conn, sql, params=()):
     return dict(r) if r else None
 
 
-def _tier(ano: int, equipe: str | None) -> int:
-    for t in cd.SEASONS.get(ano, {}).get("teams", []):
-        if t["name"] == equipe:
-            return t["tier"]
-    return 2
+def _tier(c: dict | int, equipe: str | None) -> int:
+    """c: a carreira (grid dela) ou o ano, nas chamadas antigas."""
+    return cd.tier_of(c, equipe)
 
 
 def _br(x: float) -> str:
@@ -148,7 +146,7 @@ def _premios(conn, cid: int, c: dict, tabela: dict) -> list[dict]:
         if a["corridas"] < minimo:
             continue
         t = pts.get(a["piloto"], {"pontos": 0, "vitorias": 0})
-        alvo = cd.TIER_TARGET.get(_tier(ano, a["equipe"]), 8)
+        alvo = cd.TIER_TARGET.get(_tier(c, a["equipe"]), 8)
         acima = sum(alvo - x for x in a["chegadas"]) / len(a["chegadas"])
         nota = 50 * t["pontos"] / max_pts + min(20, 3 * t["vitorias"]) \
             + 2 * max(-5, min(10, acima))
@@ -466,7 +464,7 @@ def _ao_vivo(conn, cid: int, d: dict) -> dict:
                   "post_do_ano": top},
         "propostas": [{"equipe": o["equipe"], "tipo": o["tipo"], "papel": o["papel"],
                        "status": o["status"]} for o in ofertas],
-        "proxima_temporada": c["season_year"] + 1 in cd.SEASONS,
+        "proxima_temporada": True,   # grid do jogo segue mesmo sem dados fixos do ano
     }
 
 

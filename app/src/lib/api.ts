@@ -104,8 +104,44 @@ export interface Career {
   updated_at: string;
   stats: Stats;
   team: Team | null;
+  teams: Team[];
+  grid_do_jogo: boolean;
+  calendario_livre: number;
   total_rounds: number;
   next_round: Round | null;
+}
+
+// ---------------------------------------------------------------- grid do jogo
+
+export interface GameTeam extends Team {
+  nome_padrao: string;
+  renomeada: boolean;
+  conhecida: boolean;
+  tier_manual: boolean;
+  visto_em: string | null;
+}
+
+export interface GameTrack {
+  track_id: number;
+  nome: string;
+  nome_padrao: string;
+  renomeada: boolean;
+  conhecida: boolean;
+  vezes: number;
+  visto_em: string | null;
+}
+
+export interface GameGrid {
+  equipes: GameTeam[];
+  pistas: GameTrack[];
+  grid_detectado: Team[];
+}
+
+/** Etapa do calendario como o backend recebe (criar/editar). */
+export interface Etapa {
+  gp: string;
+  track_id: number;
+  sprint: boolean;
 }
 
 export interface Challenge {

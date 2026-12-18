@@ -115,15 +115,13 @@ def _handle_jogador(c: dict) -> str:
     return f"@{_slug(c['driver_name'])}{c['driver_number']}"
 
 
-def _tier(ano: int, equipe: str) -> int:
-    for t in cd.SEASONS.get(ano, {}).get("teams", []):
-        if t["name"] == equipe:
-            return t["tier"]
-    return 2
+def _tier(c: dict | int, equipe: str | None) -> int:
+    """c: a carreira (grid dela) ou o ano, nas chamadas antigas."""
+    return cd.tier_of(c, equipe)
 
 
-def _meta(ano: int, equipe: str) -> int:
-    return cd.TIER_TARGET.get(_tier(ano, equipe), 8)
+def _meta(c: dict | int, equipe: str) -> int:
+    return cd.TIER_TARGET.get(_tier(c, equipe), 8)
 
 
 def _linhagem(conn, cid: int) -> list[int]:
@@ -146,7 +144,7 @@ def seguidores(conn, cid: int) -> int:
             return r["seguidores"]
     c = _one(conn, "SELECT * FROM careers WHERE id = ?", (cid,))
     raiz = _one(conn, "SELECT * FROM careers WHERE id = ?", (_linhagem(conn, cid)[-1],))
-    return BASE_SEGUIDORES.get(_tier(raiz["season_year"], raiz["team_name"]), 50_000) \
+    return BASE_SEGUIDORES.get(_tier(raiz, raiz["team_name"]), 50_000) \
         if c else 0
 
 
@@ -255,7 +253,7 @@ def ao_fechar_etapa(conn, cid: int, rnd: int, standings: dict) -> int:
     rng = random.Random(f"social:{cid}:{rnd}")
     p, e = c["driver_name"], c["team_name"]
     sob = _sobrenome(p)
-    classe = _classe(r, _meta(c["season_year"], e))
+    classe = _classe(r, _meta(c, e))
     total = seguidores(conn, cid)
     tag_gp, tag_p, tag_e = _tag_gp(gp), _tag(sob), _tag(e)
     fmt = {"p": sob, "gp": gp, "e": e, "pos": r["position"]}

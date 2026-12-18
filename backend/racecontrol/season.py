@@ -114,11 +114,9 @@ def _carreira(conn, cid):
     return _one(conn, "SELECT * FROM careers WHERE id = ?", (cid,))
 
 
-def _tier(ano: int, equipe: str | None) -> int:
-    for t in cd.SEASONS.get(ano, {}).get("teams", []):
-        if t["name"] == equipe:
-            return t["tier"]
-    return 2
+def _tier(c: dict | int, equipe: str | None) -> int:
+    """c: a carreira (grid dela) ou o ano, nas chamadas antigas."""
+    return cd.tier_of(c, equipe)
 
 
 def _total_rounds(conn, cid) -> int:
@@ -286,7 +284,7 @@ def gerar_metas(conn, cid: int):
         if _one(conn, "SELECT id FROM career_goals WHERE career_id = ?", (cid,)):
             return
     conn.execute("DELETE FROM career_goals WHERE career_id = ?", (cid,))
-    tier = _tier(c["season_year"], c["team_name"])
+    tier = _tier(c, c["team_name"])
     rng = random.Random(f"metas:{cid}:{c['team_name']}")
     metas = [("campeonato", "principal", cd.TIER_TARGET[tier])]
     for code in rng.sample(POOL_BONUS[tier], 2):
@@ -447,7 +445,7 @@ def _reputacao_temporada(conn, cid: int, tabela: dict) -> tuple[float, dict] | N
     corridas = _resultados(conn, cid)
     if not corridas:
         return None
-    meta = cd.TIER_TARGET[_tier(c["season_year"], c["team_name"])]
+    meta = cd.TIER_TARGET[_tier(c, c["team_name"])]
     chegadas = [20 if r["dnf"] else (r["position"] or 20) for r in corridas]
     media = sum(chegadas) / len(chegadas)
     desempenho = max(0.0, min(1.0, 0.5 + (meta - media) / 10)) * 40
@@ -540,13 +538,13 @@ def _gerar_propostas(conn, cid: int, rep: dict, principal_ok: bool) -> list[dict
     valor = rep["valor"]
     minha = c["team_name"]
     rng = random.Random(f"propostas:{cid}")
-    times = cd.season(ano)["teams"]
+    times = cd.teams_of(c)
     ofertas = []
 
     interesse = _interesse_coletiva(conn, cid)
     # o que foi dito na coletiva aproxima (ou afasta) cada equipe
     rep_para = lambda equipe: valor + 5 * interesse.get(equipe, 0)
-    meu_tier = _tier(ano, minha)
+    meu_tier = _tier(c, minha)
     if principal_ok or rep_para(minha) >= REQUISITO_TIER[meu_tier] - 10:
         ofertas.append((minha, "renovacao"))
     outras = [t for t in times if t["name"] != minha
@@ -558,7 +556,7 @@ def _gerar_propostas(conn, cid: int, rep: dict, principal_ok: bool) -> list[dict
 
     novas = []
     for equipe, tipo in ofertas:
-        tier = _tier(ano, equipe)
+        tier = _tier(c, equipe)
         papel = "primeiro" if rep_para(equipe) >= REQUISITO_TIER[tier] + 15 \
             else "segundo"
         anos = rng.choice([1, 2, 2, 3])
@@ -713,7 +711,7 @@ def registrar_troca(conn, cid: int, rnd: int, gp: str, de: str, para: str) -> li
     if not _resultados(conn, cid):
         n = news._publicar(conn, cid, rnd, "fato", "previa_troca", f"previa:{para}",
                            f"Temporada {c['season_year']}: {para} começa mirando "
-                           f"P{cd.TIER_TARGET[_tier(c['season_year'], para)]}",
+                           f"P{cd.TIER_TARGET[_tier(c, para)]}",
                            "Metas da equipe refeitas para o carro novo.",
                            sujeito=c["driver_name"], origem=para)
         if n:
@@ -730,7 +728,7 @@ def desfazer_troca(conn, cid: int) -> dict:
     if not t:
         raise ValueError("nenhuma troca para desfazer")
     c = _carreira(conn, cid)
-    equipe = next((x for x in cd.season(c["season_year"])["teams"]
+    equipe = next((x for x in cd.teams_of(c)
                    if x["name"] == t["de"]), None)
     conn.execute("UPDATE career_team_changes SET desfeita = 1 WHERE id = ?", (t["id"],))
     conn.execute("UPDATE careers SET team_name = ?, team_id = ? WHERE id = ?",

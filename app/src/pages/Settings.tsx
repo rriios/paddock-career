@@ -3,6 +3,7 @@ import type { AppCtx } from "../App";
 import { API, get, post, put, type ButtonEvents, type Settings, type TelemetryStatus } from "../lib/api";
 import { native } from "../lib/native";
 import { useAutoFocus } from "../lib/nav";
+import { GridDoJogoPanel } from "./GridJogo";
 
 function Captura({ c }: { c: NonNullable<TelemetryStatus["captura"]> }) {
   let texto: string;
@@ -263,6 +264,7 @@ export default function SettingsPage({ ctx }: { ctx: AppCtx }) {
           {pasta && <p className="muted" style={{ fontSize: 12, wordBreak: "break-all" }}>Dados em: {pasta}</p>}
         </div>
       </div>
+      <GridDoJogoPanel />
     </>
   );
 }

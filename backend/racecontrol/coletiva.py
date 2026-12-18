@@ -138,8 +138,8 @@ def _season():
         return None
 
 
-def _meta(ano: int, equipe: str) -> int:
-    for t in cd.SEASONS.get(ano, {}).get("teams", []):
+def _meta(c: dict | int, equipe: str) -> int:
+    for t in cd.teams_of(c):
         if t["name"] == equipe:
             return cd.TIER_TARGET.get(t["tier"], 8)
     return 8
@@ -252,7 +252,7 @@ def _fatos(conn, cid: int, rnd: int, standings: dict) -> dict | None:
                                    ORDER BY id DESC LIMIT 1""", (cid, c["team_name"]))
     f["pressao"] = _one(conn, "SELECT * FROM career_news WHERE career_id = ? AND "
                               "tipo = 'pressao' AND categoria = 'futuro'", (cid,))
-    f["meta"] = _meta(c["season_year"], c["team_name"])
+    f["meta"] = _meta(c, c["team_name"])
     f["rival"] = None
     s = _season()
     if s and hasattr(s, "rival"):
@@ -800,7 +800,7 @@ def _encerrar(conn, cid: int, pid: int):
         if ef.get("lealdade"):
             relacoes.append({"alvo": ef["lealdade"], "efeito": "lealdade"})
         if ef.get("mercado") and not ef.get("interesse"):
-            maiores = [t["name"] for t in cd.season(c["season_year"])["teams"]
+            maiores = [t["name"] for t in cd.teams_of(c)
                        if t["name"] != equipe and t["tier"] == 1]
             if maiores:
                 x = random.Random(f"mercado:{cid}:{rnd}").choice(maiores)

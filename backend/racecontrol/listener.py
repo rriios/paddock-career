@@ -16,6 +16,7 @@ import time
 
 from . import appendix as ap
 from . import buttons, db, engineer, narrator, packets
+from . import grid as game_grid
 
 DEFAULT_PORT = 20777
 LIVE_INTERVAL = 1.0   # segundos entre gravacoes do estado ao vivo
@@ -40,6 +41,8 @@ class Session:
         self.saved_player_idx: int | None = None
         self.total_laps: int = 0
         self.track: str = ""
+        self.track_id_visto: int | None = None
+        self.grid_assinatura: tuple = ()
         self.label: str = ""
         self.session_type: int = 0
         self.safety_car: int = 0
@@ -70,10 +73,9 @@ class Session:
 
 
 def _driver_display_name(p: packets.Participant) -> str:
-    """Nome do piloto: humano usa o nome da rede, IA usa a tabela oficial."""
-    if p.ai_controlled:
-        return ap.DRIVERS.get(p.driver_id, p.name or f"Piloto {p.driver_id}")
-    return p.name or f"Piloto {p.driver_id}"
+    """Nome do piloto: humano usa o nome da rede, IA usa a tabela oficial
+    (ou o nome do jogo, quando um mod trocou o piloto daquele id)."""
+    return game_grid.nome_piloto(p.driver_id, p.name, p.ai_controlled)
 
 
 class PortaOcupada(OSError):
@@ -278,7 +280,10 @@ def _handle(conn, session: Session, season_id: int, h, data: bytes, verbose: boo
              "chuva": f.rain_chance, "pista_c": f.track_temp, "ar_c": f.air_temp}
             for f in s.forecasts[:6]
         ]
-        session.track = ap.TRACKS.get(s.track_id, f"Pista {s.track_id}")
+        if session.track_id_visto != s.track_id:
+            session.track_id_visto = s.track_id
+            game_grid.observar_pista(conn, s.track_id)
+        session.track = game_grid.nome_pista(conn, s.track_id)
         session.label = ap.SESSION_TYPES.get(s.session_type, "Sessao")
         session.total_laps = s.total_laps
         session.session_type = s.session_type
@@ -301,10 +306,17 @@ def _handle(conn, session: Session, season_id: int, h, data: bytes, verbose: boo
 
     elif pid == packets.PKT_PARTICIPANTS:
         parts = packets.parse_participants(data)
+        assinatura = tuple((p.team_id, p.driver_id, p.name) for p in parts)
+        if session.grid_assinatura != assinatura:
+            session.grid_assinatura = assinatura
+            game_grid.observar_participantes(conn, session.uid, parts)
+        nomes_equipe: dict[int, str] = {}
         rows = []
         for p in parts:
             name = _driver_display_name(p)
-            team = ap.TEAMS.get(p.team_id, f"Equipe {p.team_id}")
+            if p.team_id not in nomes_equipe:
+                nomes_equipe[p.team_id] = game_grid.nome_equipe(conn, p.team_id)
+            team = nomes_equipe[p.team_id]
             session.drivers[p.vehicle_idx] = name
             session.teams[p.vehicle_idx] = team
             session.numbers[p.vehicle_idx] = p.race_number
