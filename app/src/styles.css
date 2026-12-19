@@ -542,3 +542,10 @@ body.overlay-mode #root { background: transparent; }
 .fala span { display: block; font-size: 12px; color: var(--muted); margin-top: 6px; }
 .chart-tip { position: absolute; top: 0; transform: translateX(-50%); background: var(--card-2); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; font-size: 12px; pointer-events: none; white-space: nowrap; }
 .meu-post .tag { white-space: nowrap; flex: none; }
+
+/* editor de calendário (nova carreira e aba Calendário) */
+.cal-editor { display: flex; flex-direction: column; gap: 8px; }
+.cal-row { display: grid; grid-template-columns: 34px 1.3fr 1fr auto auto auto auto; gap: 8px; align-items: center; }
+.cal-row .btn { padding: 8px 10px; }
+.cal-sprint { font-size: 12px; color: var(--muted); white-space: nowrap; display: flex; gap: 4px; align-items: center; }
+.cor-equipe { display: inline-block; width: 12px; height: 12px; border-radius: 50%; }

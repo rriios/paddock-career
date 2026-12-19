@@ -82,6 +82,27 @@ desktop para Windows (Tauri) com o **Race Control** embutido.
   carros) e **2025**. Outros formatos (2024, 2023) são ignorados com aviso na
   tela de Configurações, pra não gravar dado errado.
 
+## Mods: equipes, pilotos e pistas do jogo
+
+O save da carreira do F1 25 é um binário fechado, sem especificação pública, e
+o Paddock não lê nem mexe nele. O que vem do jogo é a telemetria: a cada sessão
+chegam o ID da pista e, por carro, o ID da equipe, o nome do piloto, o número e
+as cores da pintura. O nome da equipe e o calendário não vêm.
+
+- O Paddock aprende o grid pelas sessões (tabelas `game_teams` e
+  `game_tracks`). Equipe ou pista de mod com ID desconhecido aparece como
+  "Equipe 231" / "Pista 45" e ganha nome em Configurações › Equipes e pistas do
+  jogo. O nome vale no app inteiro, inclusive nas corridas já gravadas.
+- Piloto da IA com ID conhecido usa o nome completo da tabela oficial; se o
+  jogo manda outro nome para aquele ID (mod trocou o piloto), vale o do jogo.
+- Nova carreira: grid "Do jogo" (última sessão completa vista) ou o oficial do
+  ano; calendário montado a partir do ano (tirar, pôr, reordenar, sprint) ou
+  **livre** (cada fim de semana numa pista nova vira etapa; a temporada acaba
+  quando o jogador encerra). O calendário das etapas que ainda não aconteceram
+  pode ser editado na aba Calendário.
+- Carreira com grid do jogo: equipe nova que aparecer nas sessões entra no
+  grid sozinha, e a próxima temporada leva grid e calendário adiante.
+
 ## Usando junto com SimHub, CrewChief e outros programas de telemetria
 
 O F1 25 manda a telemetria pra **um** IP e **uma** porta. Dois programas não

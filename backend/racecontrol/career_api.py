@@ -11,6 +11,7 @@ from pydantic import BaseModel
 
 from . import (buttons, career, career_data, cerimonia, coletiva, halldafama,
                listener, news, season, social, system)
+from . import grid as game_grid
 
 router = APIRouter(prefix="/api")
 
@@ -52,13 +53,62 @@ def seasons():
     return career_data.public_seasons()
 
 
+# ------------------------------------------------------------ grid do jogo
+
+@router.get("/game/grid")
+def game_grid_info():
+    """O que o jogo mostrou pela telemetria: equipes, pistas e o grid da
+    ultima sessao completa."""
+    def ler(conn):
+        return {"equipes": game_grid.equipes(conn), "pistas": game_grid.pistas(conn),
+                "grid_detectado": game_grid.grid_detectado(conn)}
+    return _erro(ler, _c())
+
+
+class NomeIn(BaseModel):
+    nome: str | None = None
+    tier: int | None = None
+
+
+@router.put("/game/teams/{team_id}")
+def rename_team(team_id: int, body: NomeIn):
+    return _erro(game_grid.renomear_equipe, _c(), team_id, body.nome, body.tier)
+
+
+@router.put("/game/tracks/{track_id}")
+def rename_track(track_id: int, body: NomeIn):
+    return _erro(game_grid.renomear_pista, _c(), track_id, body.nome)
+
+
 # ------------------------------------------------------------ carreiras
+
+class EtapaIn(BaseModel):
+    gp: str | None = None
+    track_id: int
+    sprint: bool = False
+
 
 class CareerIn(BaseModel):
     driver_name: str
     driver_number: int
     team_id: int
     season_year: int
+    grid_do_jogo: bool = False           # grid detectado pela telemetria
+    calendario: list[EtapaIn] | None = None   # None = calendario fixo do ano
+    livre: bool = False                  # etapas nascem conforme corre
+
+
+def _criar(conn, body: CareerIn) -> int:
+    grid = None
+    if body.grid_do_jogo:
+        grid = game_grid.grid_detectado(conn)
+        if not grid:
+            raise ValueError("o Paddock ainda não viu nenhuma sessão completa do "
+                             "jogo; corra um treino com o grid e tente de novo")
+    cal = [e.model_dump() for e in body.calendario] if body.calendario is not None \
+        else None
+    return career.create(conn, body.driver_name, body.driver_number, body.team_id,
+                         body.season_year, grid=grid, calendario=cal, livre=body.livre)
 
 
 @router.get("/careers")
@@ -68,8 +118,7 @@ def list_careers():
 
 @router.post("/careers")
 def create_career(body: CareerIn):
-    cid = _erro(career.create, _c(), body.driver_name, body.driver_number,
-                body.team_id, body.season_year)
+    cid = _erro(_criar, _c(), body)
     return _erro(career.get, _c(), cid)
 
 
@@ -102,6 +151,28 @@ def delete_career(cid: int):
 @router.get("/careers/{cid}/calendar")
 def calendar(cid: int):
     return _erro(career.calendar, _c(), cid)
+
+
+class CalendarioIn(BaseModel):
+    etapas: list[EtapaIn]
+
+
+@router.get("/careers/{cid}/calendar/editable")
+def calendar_editable(cid: int):
+    """A partir de qual etapa o calendario ainda pode mudar."""
+    return {"primeira": _erro(career.etapas_editaveis, _c(), cid)}
+
+
+@router.put("/careers/{cid}/calendar")
+def edit_calendar(cid: int, body: CalendarioIn):
+    return _erro(career.editar_calendario, _c(), cid,
+                 [e.model_dump() for e in body.etapas])
+
+
+@router.post("/careers/{cid}/finish")
+def finish_season(cid: int):
+    _erro(career.encerrar_temporada, _c(), cid)
+    return _erro(career.get, _c(), cid)
 
 
 @router.get("/careers/{cid}/standings")

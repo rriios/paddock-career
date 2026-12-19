@@ -191,6 +191,7 @@ class Participant:
     race_number: int
     nationality: int
     name: str
+    cores: list = field(default_factory=list)   # pintura: ate 4 (r, g, b)
 
 
 def parse_participants(data: bytes) -> list[Participant]:
@@ -205,6 +206,7 @@ def parse_participants(data: bytes) -> list[Participant]:
          raw_name, _telem, _names, _tech, _plat, _ncol, _colours) = \
             struct.unpack_from(fmt, data, offset)
         name = raw_name.split(b"\x00")[0].decode("utf-8", errors="replace")
+        cores = [tuple(_colours[i * 3:i * 3 + 3]) for i in range(min(_ncol, 4))]
         out.append(Participant(
             vehicle_idx=idx,
             ai_controlled=bool(ai),
@@ -213,6 +215,7 @@ def parse_participants(data: bytes) -> list[Participant]:
             race_number=race_num,
             nationality=nationality,
             name=name,
+            cores=cores,
         ))
         offset += tamanho
     return out

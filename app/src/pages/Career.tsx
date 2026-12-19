@@ -21,10 +21,14 @@ import {
   type Records,
   type Round,
   type Standings,
+  type Etapa,
+  type GameGrid,
+  type GameTrack,
 } from "../lib/api";
 import { useAutoFocus } from "../lib/nav";
 import { Coletiva, ColetivaBanner, HallDaFama, Redes, RedesMini } from "./Midia";
 import { Cerimonia, CerimoniaBanner } from "./Cerimonia";
+import { CalendarEditor } from "./GridJogo";
 
 const TABS = [
   ["visao", "Visão geral"],
@@ -170,25 +174,36 @@ function Visao({ ctx, irPara }: { ctx: AppCtx; irPara: (t: string) => void }) {
             <p className="muted">{c.stats.pontos} pontos, {c.stats.vitorias} vitórias, {c.stats.podios} pódios.</p>
             <div className="row">
               <button className="btn primary" data-nav onClick={() => irPara("cerimonia")}>Gala do Paddock</button>
-              {c.season_year < 2026 && (
-                <button className="btn" data-nav onClick={próxima}>Seguir para 2026</button>
-              )}
+              <button className="btn" data-nav onClick={próxima}>Seguir para {c.season_year + 1}</button>
             </div>
           </div>
         ) : (
           <div className="panel">
-            <div className="eyebrow">Etapa {c.current_round} de {c.total_rounds}</div>
-            <h2 className="display" style={{ fontSize: 56, margin: "6px 0" }}>{c.next_round?.gp_name}</h2>
-            {c.next_round?.has_sprint ? <span className="tag sprint">fim de semana com sprint</span> : null}
-            <p className="muted" style={{ lineHeight: 1.6 }}>
-              Jogue o fim de semana no F1 25 com a captura ligada. Quali, sprint e corrida entram aqui sozinhos e a
-              etapa fecha quando a corrida termina. Etapa simulada pelo jogo ou sem telemetria? Lance o resultado a
-              mão ou pule.
-            </p>
-            <div className="row">
-              <button className="btn" data-nav onClick={() => setManual((v) => !v)}>Lançar resultado</button>
-              <button className="btn" data-nav onClick={pular}>Pular etapa</button>
-            </div>
+            {c.next_round ? (
+              <>
+                <div className="eyebrow">Etapa {c.current_round} de {c.total_rounds}</div>
+                <h2 className="display" style={{ fontSize: 56, margin: "6px 0" }}>{c.next_round.gp_name}</h2>
+                {c.next_round.has_sprint ? <span className="tag sprint">fim de semana com sprint</span> : null}
+                <p className="muted" style={{ lineHeight: 1.6 }}>
+                  Jogue o fim de semana no F1 25 com a captura ligada. Quali, sprint e corrida entram aqui sozinhos e a
+                  etapa fecha quando a corrida termina. Etapa simulada pelo jogo ou sem telemetria? Lance o resultado a
+                  mão ou pule.
+                </p>
+                <div className="row">
+                  <button className="btn" data-nav onClick={() => setManual((v) => !v)}>Lançar resultado</button>
+                  <button className="btn" data-nav onClick={pular}>Pular etapa</button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="eyebrow">Etapa {c.current_round} · calendário livre</div>
+                <h2 className="display" style={{ fontSize: 56, margin: "6px 0" }}>Próximo fim de semana</h2>
+                <p className="muted" style={{ lineHeight: 1.6 }}>
+                  Corra o próximo fim de semana no F1 25: a etapa nasce sozinha com a pista que você correr. Quer fechar o
+                  ano? Encerre a temporada na aba Calendário.
+                </p>
+              </>
+            )}
             {manual && <ManualForm ctx={ctx} onDone={() => setManual(false)} />}
             {erro && <p className="error">{erro}</p>}
           </div>
@@ -892,12 +907,85 @@ function EventoJogo({ ctx, onFeito }: { ctx: AppCtx; onFeito: () => void }) {
 function Calendario({ ctx }: { ctx: AppCtx }) {
   const c = ctx.active!;
   const [rounds, setRounds] = useState<Round[]>([]);
+  const [editando, setEditando] = useState<{ inicio: number; etapas: Etapa[] } | null>(null);
+  const [pistas, setPistas] = useState<GameTrack[]>([]);
+  const [erro, setErro] = useState<string | null>(null);
   useEffect(() => {
     get<Round[]>(`/api/careers/${c.id}/calendar`).then(setRounds);
   }, [c.id, c.updated_at]);
 
+  const abrirEditor = async () => {
+    setErro(null);
+    const [{ primeira }, g] = await Promise.all([
+      get<{ primeira: number }>(`/api/careers/${c.id}/calendar/editable`),
+      get<GameGrid>("/api/game/grid"),
+    ]);
+    setPistas(g.pistas);
+    setEditando({
+      inicio: primeira,
+      etapas: rounds
+        .filter((r) => r.round >= primeira && r.track_id !== null)
+        .map((r) => ({ gp: r.gp_name, track_id: r.track_id as number, sprint: !!r.has_sprint })),
+    });
+  };
+
+  const salvar = async () => {
+    if (!editando) return;
+    setErro(null);
+    try {
+      setRounds(await put<Round[]>(`/api/careers/${c.id}/calendar`, { etapas: editando.etapas }));
+      setEditando(null);
+      await ctx.refresh();
+      ctx.toast("Calendário atualizado");
+    } catch (e) {
+      setErro((e as Error).message);
+    }
+  };
+
+  const encerrar = async () => {
+    setErro(null);
+    try {
+      await post(`/api/careers/${c.id}/finish`);
+      await ctx.refresh();
+      ctx.toast("Temporada encerrada");
+    } catch (e) {
+      setErro((e as Error).message);
+    }
+  };
+
+  if (editando)
+    return (
+      <div className="panel">
+        <h2 className="section" style={{ marginTop: 0 }}>Editar calendário</h2>
+        <p className="muted" style={{ fontSize: 13 }}>
+          {editando.inicio > 1
+            ? `As etapas 1 a ${editando.inicio - 1} já têm corrida e ficam como estão. Daqui pra frente você muda à vontade.`
+            : "Nenhuma etapa corrida ainda: o calendário inteiro pode mudar."}
+        </p>
+        <CalendarEditor etapas={editando.etapas} pistas={pistas} inicio={editando.inicio} onChange={(e) => setEditando({ ...editando, etapas: e })} />
+        {erro && <div className="error">{erro}</div>}
+        <div className="row" style={{ marginTop: 14 }}>
+          <button className="btn primary" data-nav onClick={salvar}>Salvar calendário</button>
+          <button className="btn" data-nav onClick={() => setEditando(null)}>Cancelar</button>
+        </div>
+      </div>
+    );
+
   return (
     <div>
+      {!c.finished && (
+        <div className="row" style={{ marginBottom: 12 }}>
+          <button className="btn" data-nav onClick={abrirEditor}>Editar calendário</button>
+          {(c.calendario_livre || rounds.some((r) => r.status === "done")) && (
+            <button className="btn" data-nav onClick={encerrar}>Encerrar temporada</button>
+          )}
+          {c.calendario_livre ? (
+            <span className="muted" style={{ fontSize: 12 }}>Calendário livre: cada fim de semana numa pista nova vira etapa.</span>
+          ) : null}
+        </div>
+      )}
+      {erro && <div className="error">{erro}</div>}
+      {rounds.length === 0 && <p className="muted">Nenhuma etapa ainda. Corra um fim de semana no jogo.</p>}
       {rounds.map((r) => {
         const corrida = r.results?.corrida;
         const sprint = r.results?.sprint;

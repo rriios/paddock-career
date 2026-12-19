@@ -117,11 +117,9 @@ def _linhagem(conn, cid: int) -> list[int]:
     return out
 
 
-def _tier(ano: int, equipe: str | None) -> int:
-    for t in cd.SEASONS.get(ano, {}).get("teams", []):
-        if t["name"] == equipe:
-            return t["tier"]
-    return 2
+def _tier(c: dict | int, equipe: str | None) -> int:
+    """c: a carreira (grid dela) ou o ano, nas chamadas antigas."""
+    return cd.tier_of(c, equipe)
 
 
 def _progresso(conn, cid: int, rnd: int) -> float:
@@ -339,7 +337,7 @@ def _retrospectiva(conn, cid, rnd, c, tabela, duelos) -> list[dict]:
             f"{eq[0]['equipe']} fica com o título de construtores",
             f"{eq[0]['pontos']} pontos somados pela dupla.", origem=eq[0]["equipe"])
     # decepcao: piloto de equipe de ponta mais baixo na tabela
-    ponta = [p for p in pil if _tier(ano, p["equipe"]) == 1 and not p["jogador"]]
+    ponta = [p for p in pil if _tier(c, p["equipe"]) == 1 and not p["jogador"]]
     if ponta:
         pior = ponta[-1]
         pub("fato", "retrospectiva", "retro:decepcao",
@@ -347,7 +345,7 @@ def _retrospectiva(conn, cid, rnd, c, tabela, duelos) -> list[dict]:
             f"Pouco para quem tinha carro da {pior['equipe']}.",
             sujeito=pior["piloto"], origem=pior["equipe"])
     # surpresa: melhor piloto de equipe do fundo
-    fundo = [p for p in pil if _tier(ano, p["equipe"]) == 3 and not p["jogador"]]
+    fundo = [p for p in pil if _tier(c, p["equipe"]) == 3 and not p["jogador"]]
     if fundo and fundo[0]["pontos"] > 0:
         s = fundo[0]
         pub("fato", "retrospectiva", "retro:surpresa",
@@ -381,7 +379,7 @@ def _rumores(conn, cid, rnd, c, duelos, rng) -> list[dict]:
         if d["jogador"] or d["total"] < 3:
             continue
         taxa = d["vitorias"] / d["total"]
-        tier = _tier(ano, d["equipe"])
+        tier = _tier(c, d["equipe"])
         # vaga em risco: apanha do companheiro
         if taxa <= 0.35:
             conf = "alta" if taxa <= 0.25 and d["total"] >= 5 else "media"
@@ -394,9 +392,9 @@ def _rumores(conn, cid, rnd, c, duelos, rng) -> list[dict]:
         # rende acima do carro: equipe maior de olho
         meta = cd.TIER_TARGET.get(tier, 8)
         if d["media"] is not None and d["media"] <= meta - 1 and taxa >= 0.5:
-            maiores = [e for e in equipes if e != d["equipe"] and _tier(ano, e) < tier]
+            maiores = [e for e in equipes if e != d["equipe"] and _tier(c, e) < tier]
             if not maiores and tier == 1:
-                maiores = [e for e in equipes if e != d["equipe"] and _tier(ano, e) == 1]
+                maiores = [e for e in equipes if e != d["equipe"] and _tier(c, e) == 1]
             if maiores:
                 alvo = rng.choice(maiores)
                 conf = "alta" if taxa >= 0.7 else "media"
@@ -474,13 +472,13 @@ def _futuro(conn, cid, rnd, c, rng) -> list[dict]:
     taxa = (sum(1 for r in duelo if not r["dnf"] and r["position"] < r["teammate_pos"])
             / len(duelo)) if duelo else 0.5
     ano = c["season_year"]
-    tier = _tier(ano, c["team_name"])
+    tier = _tier(c, c["team_name"])
     meta = cd.TIER_TARGET.get(tier, 8)
     if media > meta or taxa < 0.5:
         return []
-    equipes = [t["name"] for t in cd.season(ano)["teams"] if t["name"] != c["team_name"]]
-    maiores = [e for e in equipes if _tier(ano, e) < tier] or \
-              [e for e in equipes if _tier(ano, e) == 1]
+    equipes = [t["name"] for t in cd.teams_of(c) if t["name"] != c["team_name"]]
+    maiores = [e for e in equipes if _tier(c, e) < tier] or \
+              [e for e in equipes if _tier(c, e) == 1]
     conf = "alta" if taxa >= 0.7 and media <= meta - 1 else "media"
     resumo = (f"Média de chegada P{media:.1f} (meta da equipe P{meta}) e "
               f"{round(taxa * 100)}% de vitórias sobre o companheiro.")
@@ -608,8 +606,12 @@ def ao_criar(conn, cid: int, meta: int):
     c = _carreira(conn, cid)
     total = _one(conn, "SELECT COUNT(*) n FROM career_rounds WHERE career_id = ?",
                  (cid,))["n"]
-    texto = (f"{total} etapas no calendário. Os rumores de mercado começam depois "
-             "da primeira corrida.")
+    if c.get("calendario_livre"):
+        texto = ("Calendário livre: cada fim de semana que você correr no jogo vira "
+                 "uma etapa. Os rumores de mercado começam depois da primeira corrida.")
+    else:
+        texto = (f"{total} etapas no calendário. Os rumores de mercado começam depois "
+                 "da primeira corrida.")
     if c["parent_id"]:
         texto += (" Mudanças de equipe para este ano são confirmadas pelo grid do "
                   "jogo na primeira corrida.")
@@ -645,7 +647,7 @@ def registrar_evento_jogo(conn, cid: int, tipo: str, equipe: str) -> dict:
         raise KeyError("carreira não existe")
     if tipo not in EVENTOS_JOGO:
         raise ValueError("tipo inválido")
-    nomes = [t["name"] for t in cd.season(c["season_year"])["teams"]]
+    nomes = [t["name"] for t in cd.teams_of(c)]
     if equipe not in nomes:
         raise ValueError("equipe inválida para a temporada")
     if tipo != "renovacao" and equipe == c["team_name"]:

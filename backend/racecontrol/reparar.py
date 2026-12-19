@@ -67,12 +67,15 @@ def reparar_equipes(conn) -> int:
     Corrige tanto a tabela de pilotos quanto a de resultados.
     """
     from . import appendix as ap
+    nomes = {r["team_id"]: r["nome"] for r in conn.execute(
+        "SELECT team_id, nome FROM game_teams WHERE nome IS NOT NULL")}
     corrigidos = 0
 
     # drivers: onde team_name diverge do que a tabela atual diz pro team_id
     for r in conn.execute(
             "SELECT rowid, team_id, team_name FROM drivers").fetchall():
-        certo = ap.TEAMS.get(r["team_id"])
+        # nome dado pelo jogador (equipe de mod) vale mais que a tabela
+        certo = nomes.get(r["team_id"]) or ap.TEAMS.get(r["team_id"])
         if certo and certo != r["team_name"]:
             conn.execute("UPDATE drivers SET team_name = ? WHERE rowid = ?",
                          (certo, r["rowid"]))

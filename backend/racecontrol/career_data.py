@@ -8,6 +8,8 @@ Nomes de piloto seguem o appendix.DRIVERS, que e como eles chegam pela
 telemetria, pra que palpites e comparacoes batam com o resultado gravado.
 """
 
+import json
+
 # (nome do GP, track_id, tem sprint)
 CALENDAR_2025 = [
     ("GP da Austrália", 0, False),
@@ -121,6 +123,27 @@ SEASONS = {
 
 # meta de posicao inicial por tier da equipe
 TIER_TARGET = {1: 3, 2: 8, 3: 12}
+
+
+def teams_of(c: dict | int) -> list[dict]:
+    """Grid de uma carreira: o que foi gravado nela (detectado do jogo, com
+    mods) ou, nas carreiras antigas, o grid fixo do ano. Aceita o ano solto."""
+    if isinstance(c, dict):
+        if c.get("grid_json"):
+            return json.loads(c["grid_json"])
+        c = c["season_year"]
+    return SEASONS.get(c, {}).get("teams", [])
+
+
+def team_of(c: dict | int, team_id: int) -> dict | None:
+    return next((t for t in teams_of(c) if t["id"] == team_id), None)
+
+
+def tier_of(c: dict | int, nome: str | None) -> int:
+    for t in teams_of(c):
+        if t["name"] == nome:
+            return t["tier"]
+    return 2
 
 
 def season(year: int) -> dict:
