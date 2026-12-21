@@ -82,6 +82,20 @@ desktop para Windows (Tauri) com o **Race Control** embutido.
   carros) e **2025**. Outros formatos (2024, 2023) são ignorados com aviso na
   tela de Configurações, pra não gravar dado errado.
 
+## Quando um GP é concluído (e o que acontece no restart)
+
+- O GP conclui quando o jogo manda a **classificação final**: bandeirada ou
+  abandono de verdade. O restart só manda o aviso de fim de sessão, sem
+  classificação, e por isso não conclui nada.
+- O jogo troca o ID da sessão a cada restart. O Paddock junta todas as
+  tentativas no mesmo fim de semana e mostra só a que vale, com o número de
+  reinícios. As tentativas continuam no banco; nada é apagado.
+- Abandonou, o resultado foi gravado e você reiniciou a corrida em seguida: a
+  etapa reabre e o resultado novo substitui o abandono. Corrida completada até
+  o fim não é substituída.
+
+A regra está em `backend/racecontrol/fimdesemana.py`.
+
 ## Mods: equipes, pilotos e pistas do jogo
 
 O save da carreira do F1 25 é um binário fechado, sem especificação pública, e

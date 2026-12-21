@@ -29,6 +29,7 @@ from . import career_data as cd
 from . import cerimonia
 from . import coletiva
 from . import engineer
+from . import fimdesemana
 from . import grid as game_grid
 from . import news
 from . import resultados
@@ -156,6 +157,7 @@ def init(conn: sqlite3.Connection):
     cerimonia.init(conn)
     social.init(conn)
     _reparar_sprints(conn)
+    _religar_ignoradas(conn)
 
 
 # ------------------------------------------------------------ configuracoes
@@ -1101,16 +1103,19 @@ def editar_calendario(conn, cid: int, etapas: list[dict]) -> list[dict]:
     return calendar(conn, cid)
 
 
-def sync(conn, career_id: int | None = None) -> list[dict]:
+def sync(conn, career_id: int | None = None, somente: set | None = None) -> list[dict]:
     """Liga sessoes novas a carreira ativa. Devolve o que aconteceu (pra log
-    e pros toasts do app)."""
+    e pros toasts do app). `somente`: limita a esses session_uid (reparo).
+
+    So entra sessao concluida: com classificacao final, que o jogo manda na
+    bandeirada ou no abandono. Tentativa reiniciada nunca chega aqui."""
     cid = career_id or active_id(conn)
     if not cid:
         return []
     c = _one(conn, "SELECT * FROM careers WHERE id = ?", (cid,))
     if c["finished"]:
         return []
-    eventos = _detectar_troca(conn, cid)
+    eventos = _detectar_troca(conn, cid) if somente is None else []
     aceitar_teste = get_settings(conn)["aceitar_circuito_teste"] == "1"
     novas = _rows(conn, """
         SELECT s.* FROM sessions s
@@ -1122,9 +1127,18 @@ def sync(conn, career_id: int | None = None) -> list[dict]:
                           WHERE cs.career_id = ? AND cs.session_uid = s.session_uid)
         ORDER BY s.started_at, s.finished_at""", (c["created_at"], cid))
     for s in novas:
+        if somente is not None and s["session_uid"] not in somente:
+            continue
+        if not fimdesemana.concluida(conn, s["session_uid"]):
+            continue     # classificacao parcial: espera a corrida terminar
         c = _one(conn, "SELECT * FROM careers WHERE id = ?", (cid,))
         if c["finished"]:
             break
+        if s["categoria"] == "corrida":
+            reaberta = _reabrir_abandono(conn, cid, s)
+            if reaberta:
+                eventos.append({"tipo": "corrida_reiniciada", "round": reaberta})
+                c = _one(conn, "SELECT * FROM careers WHERE id = ?", (cid,))
         pendentes = _rows(conn, """SELECT * FROM career_rounds WHERE career_id = ?
                                    AND round >= ? AND status = 'pending'
                                    ORDER BY round LIMIT ?""",
@@ -1519,14 +1533,69 @@ def _reparar_sprints(conn):
         conn.commit()
 
 
-def _reabrir_etapa(conn, cid: int, rnd: int):
-    """Volta a etapa pra pendente quando ela fechou com a sprint no lugar da
-    corrida. So reabre se e a ultima etapa fechada e nada foi corrido depois."""
+def _religar_ignoradas(conn):
+    """Sessao que chegou enquanto a etapa estava fechada por engano (sprint
+    tratada como corrida) ficou marcada como ignorada. Se a etapa reabriu e
+    segue pendente, a corrida que terminou volta a contar pra ela."""
+    for c in _rows(conn, "SELECT * FROM careers WHERE finished = 0"):
+        cid, rnd = c["id"], c["current_round"]
+        ignoradas = _rows(conn, """
+            SELECT cs.session_uid FROM career_sessions cs
+            JOIN sessions s ON s.session_uid = cs.session_uid
+            JOIN career_rounds r ON r.career_id = cs.career_id AND r.round = ?
+            WHERE cs.career_id = ? AND cs.round IS NULL AND r.status = 'pending'
+              AND s.track_id = r.track_id
+              AND s.started_at > (SELECT MIN(s2.started_at) FROM career_sessions c2
+                                  JOIN sessions s2 ON s2.session_uid = c2.session_uid
+                                  WHERE c2.career_id = ? AND c2.round = ?)""",
+                          (rnd, cid, cid, rnd))
+        if not ignoradas:
+            continue
+        uids = {i["session_uid"] for i in ignoradas}
+        conn.executemany("DELETE FROM career_sessions WHERE career_id = ? AND "
+                         "session_uid = ? AND round IS NULL",
+                         [(cid, u) for u in uids])
+        conn.commit()
+        sync(conn, cid, somente=uids)
+
+
+def _reabrir_abandono(conn, cid: int, s: dict) -> int | None:
+    """O jogador abandonou (a etapa fechou com o abandono) e reiniciou a mesma
+    corrida logo depois: a etapa reabre pra receber o resultado que vale.
+    Corrida completada ate o fim nao reabre. Devolve a etapa reaberta."""
+    r = _one(conn, """SELECT round, session_uid FROM career_results
+                      WHERE career_id = ? AND kind = 'corrida' AND dnf = 1
+                        AND source = 'telemetria'
+                      ORDER BY round DESC LIMIT 1""", (cid,))
+    if not r or not fimdesemana.substitui(conn, s["session_uid"], r["session_uid"]):
+        return None
+    rnd = r["round"]
+    if not _reabrir_etapa(conn, cid, rnd):
+        return None
+    conn.execute("DELETE FROM career_results WHERE career_id = ? AND round = ? "
+                 "AND kind = 'corrida'", (cid, rnd))
+    # posts e coletiva falavam do abandono; coletiva ja respondida fica
+    conn.execute("DELETE FROM career_social_posts WHERE career_id = ? AND round = ? "
+                 "AND origem = 'resultado'", (cid, rnd))
+    conn.execute("DELETE FROM career_social_followers WHERE career_id = ? AND "
+                 "round = ? AND motivo LIKE 'resultado no %'", (cid, rnd))
+    if _one(conn, "SELECT 1 x FROM career_press WHERE career_id = ? AND round = ? "
+                  "AND status = 'pendente'", (cid, rnd)):
+        for t in ("career_press_q", "career_press"):
+            conn.execute(f"DELETE FROM {t} WHERE career_id = ? AND round = ?", (cid, rnd))
+    conn.commit()
+    return rnd
+
+
+def _reabrir_etapa(conn, cid: int, rnd: int) -> bool:
+    """Volta a etapa pra pendente quando ela fechou com a corrida errada (a
+    sprint, ou um abandono que foi reiniciado). So reabre se e a ultima etapa
+    fechada e nada foi corrido depois."""
     c = _one(conn, "SELECT * FROM careers WHERE id = ?", (cid,))
     etapa = _one(conn, "SELECT * FROM career_rounds WHERE career_id = ? AND round = ?",
                  (cid, rnd))
     if not c or c["finished"] or not etapa or etapa["status"] != "done":
-        return
+        return False
     depois = _one(conn, """SELECT 1 x FROM career_rounds WHERE career_id = ? AND round > ?
                            AND status != 'pending'
                            UNION SELECT 1 FROM career_sessions WHERE career_id = ?
@@ -1534,7 +1603,7 @@ def _reabrir_etapa(conn, cid: int, rnd: int):
                            UNION SELECT 1 FROM career_results WHERE career_id = ?
                            AND round > ?""", (cid, rnd, cid, rnd, cid, rnd))
     if depois or (c["current_round"] or 0) <= rnd:
-        return
+        return False
     conn.execute("UPDATE career_rounds SET status = 'pending' WHERE career_id = ? AND "
                  "round = ?", (cid, rnd))
     conn.execute("UPDATE careers SET current_round = ? WHERE id = ?", (rnd, cid))
@@ -1556,6 +1625,7 @@ def _reabrir_etapa(conn, cid: int, rnd: int):
     conn.execute("UPDATE career_predictions SET score = NULL, detail = NULL WHERE "
                  "career_id = ? AND round = ?", (cid, rnd))
     conn.commit()
+    return True
 
 
 def next_season(conn, cid: int) -> int:
@@ -1830,6 +1900,7 @@ def briefing(conn, cid: int, live: dict) -> dict:
             FROM sessions s
             WHERE s.track_id = ? AND s.categoria = 'corrida'
               AND s.finished_at IS NOT NULL AND s.player_idx IS NOT NULL
+              AND EXISTS (SELECT 1 FROM results r WHERE r.session_uid = s.session_uid)
               AND EXISTS (SELECT 1 FROM stints st WHERE st.session_uid = s.session_uid
                           AND st.vehicle_idx = s.player_idx)
             ORDER BY s.started_at DESC LIMIT 1""", (track_id,))

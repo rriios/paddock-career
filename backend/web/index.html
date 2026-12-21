@@ -1018,7 +1018,8 @@ async function renderSessions() {
       <h3>${esc(w.track_name || "Pista desconhecida")}</h3>
       <div class="meta">
         ${w.num_sessoes} ${w.num_sessoes === 1 ? "sessao" : "sessoes"}
-        ${w.vencedor ? ` · Vencedor: ${esc(w.vencedor)}` : ""}
+        ${w.reinicios ? ` · ${w.reinicios} ${w.reinicios === 1 ? "reinicio" : "reinicios"}` : ""}
+        ${w.vencedor ? ` · Vencedor: ${esc(w.vencedor)}` : w.tem_corrida ? " · Corrida nao concluida" : ""}
       </div>
       <div class="cat-chips">
         ${w.categorias.map(c => `<span class="chip" style="background:${CAT_COR[c] || "#5C5D55"}">${esc(CAT_LABEL[c] || c)}</span>`).join("")}
@@ -1045,7 +1046,7 @@ async function renderWeekend(w) {
       ${w.sessoes.map((s, i) => `
         <button class="wk-tab" data-i="${i}" aria-selected="${i === ativa}">
           <span class="wk-dot" style="background:${CAT_COR[s.categoria] || "#5C5D55"}"></span>
-          ${esc(CAT_LABEL[s.categoria] || s.categoria)}
+          ${esc(CAT_LABEL[s.categoria] || s.categoria)}${s.situacao === "nao_concluida" ? " (nao concluida)" : ""}
         </button>`).join("")}
     </div>
     <div id="wk-slot"></div>`;

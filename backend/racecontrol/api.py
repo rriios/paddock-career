@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import db, narrator, press
+from . import db, fimdesemana, narrator, press
 
 from .paths import WEB_DIR, AUDIO_DIR
 RACE = 15  # session_type da corrida principal
@@ -33,6 +33,11 @@ def _pontos(categoria: str, posicao: int) -> int:
         return 0
     tabela = ap.PONTOS_SPRINT if categoria == "sprint" else ap.PONTOS_CORRIDA
     return tabela.get(posicao, 0)
+
+
+def _reiniciadas() -> str:
+    """Sessoes substituidas por um restart, em JSON pra usar com json_each."""
+    return json.dumps(fimdesemana.reiniciadas(conn))
 
 
 def _one(sql, params=()):
@@ -66,8 +71,11 @@ def list_seasons():
         """SELECT s.*,
                   (SELECT COUNT(*) FROM sessions x
                     WHERE x.season_id = s.id
-                      AND x.categoria IN ('corrida','sprint')) AS races
-             FROM seasons s ORDER BY s.id DESC""")
+                      AND x.categoria IN ('corrida','sprint')
+                      AND x.session_uid NOT IN (SELECT value FROM json_each(?))
+                      AND EXISTS (SELECT 1 FROM results r
+                                   WHERE r.session_uid = x.session_uid)) AS races
+             FROM seasons s ORDER BY s.id DESC""", (_reiniciadas(),))
 
 
 @app.post("/api/seasons")
@@ -88,68 +96,36 @@ def set_active_season(season_id: int):
 
 @app.get("/api/weekends")
 def list_weekends(season_id: int | None = None):
-    """Agrupa as sessoes em fins de semana (GPs).
-
-    O jogo nao manda um ID de fim de semana, entao inferimos: sessoes na mesma
-    pista, em sequencia no tempo (sem uma corrida de outra pista no meio),
-    formam um GP. A ordem tipica e treino, quali, sprint, corrida.
-    """
-    where = "WHERE s.season_id = ?" if season_id is not None else ""
-    params = (season_id,) if season_id is not None else ()
-    sessoes = _rows(
-        f"""SELECT s.session_uid, s.track_id, s.track_name, s.categoria,
-                   s.session_label, s.session_type, s.total_laps, s.started_at,
-                   (SELECT driver_name FROM results r
-                     WHERE r.session_uid = s.session_uid AND r.position = 1)
-                     AS winner,
-                   (SELECT COUNT(*) FROM results r
-                     WHERE r.session_uid = s.session_uid) AS tem_resultado
-              FROM sessions s {where}
-             ORDER BY s.started_at ASC""", params)
-
+    """Fins de semana (GPs), do mais recente pro mais antigo. Corrida
+    reiniciada nao vira GP novo: ver fimdesemana.py."""
     # ordem de exibicao das sessoes dentro do fim de semana
     ordem_cat = {"treino": 0, "quali": 1, "sprint": 2, "corrida": 3, "outro": 4}
-
     weekends = []
-    atual = None
-    for s in sessoes:
-        # novo GP quando muda a pista ou aparece uma corrida (fecha o anterior)
-        nova = (atual is None or atual["track_id"] != s["track_id"])
-        if not nova and s["categoria"] == "corrida" and atual["tem_corrida"]:
-            nova = True  # duas corridas na mesma pista = fins de semana distintos
-        if nova:
-            atual = {
-                "track_id": s["track_id"], "track_name": s["track_name"],
-                "inicio": s["started_at"], "sessoes": [], "tem_corrida": False,
-            }
-            weekends.append(atual)
-        atual["sessoes"].append(s)
-        if s["categoria"] == "corrida":
-            atual["tem_corrida"] = True
-
-    # resumo de cada GP: vencedor da corrida, quantas sessoes, ordena sessoes
-    for w in weekends:
-        w["sessoes"].sort(key=lambda x: (ordem_cat.get(x["categoria"], 4),
-                                         x["started_at"]))
-        corrida = next((x for x in w["sessoes"]
-                        if x["categoria"] == "corrida"), None)
-        w["vencedor"] = corrida["winner"] if corrida else None
-        w["num_sessoes"] = len(w["sessoes"])
-        w["categorias"] = [x["categoria"] for x in w["sessoes"]]
-
+    for w in fimdesemana.visiveis(conn, season_id):
+        sessoes = sorted(w["sessoes"], key=lambda x: (ordem_cat.get(x["categoria"], 4),
+                                                      x["started_at"]))
+        weekends.append({
+            "track_id": w["track_id"], "track_name": w["track_name"],
+            "inicio": w["inicio"], "sessoes": sessoes,
+            "tem_corrida": any(x["categoria"] == "corrida" for x in sessoes),
+            "vencedor": w["corrida"]["winner"] if w["corrida"] else None,
+            "num_sessoes": len(sessoes), "reinicios": w["reinicios"],
+            "categorias": [x["categoria"] for x in sessoes],
+        })
     weekends.sort(key=lambda w: w["inicio"], reverse=True)
     return weekends
 
 
 @app.get("/api/sessions")
 def list_sessions(season_id: int | None = None, races_only: bool = False):
-    where, params = [], []
+    where = ["s.session_uid NOT IN (SELECT value FROM json_each(?))"]
+    params = [_reiniciadas()]
     if season_id is not None:
         where.append("s.season_id = ?")
         params.append(season_id)
     if races_only:
         where.append("s.categoria IN ('corrida','sprint')")
-    clause = ("WHERE " + " AND ".join(where)) if where else ""
+    clause = "WHERE " + " AND ".join(where)
     return _rows(
         f"""SELECT s.*,
                   (SELECT COUNT(*) FROM events e WHERE e.session_uid = s.session_uid)
@@ -338,7 +314,8 @@ def records():
         """SELECT r.driver_name, COUNT(*) AS total
              FROM results r JOIN sessions s ON s.session_uid = r.session_uid
             WHERE r.position = 1 AND s.categoria IN ('corrida','sprint')
-            GROUP BY r.driver_name ORDER BY total DESC LIMIT 1""")
+              AND s.session_uid NOT IN (SELECT value FROM json_each(?))
+            GROUP BY r.driver_name ORDER BY total DESC LIMIT 1""", (_reiniciadas(),))
     maior_recuperacao = _one(
         """SELECT driver_name, track_name,
                   (grid_position - position) AS ganho
@@ -534,8 +511,9 @@ def standings(season_id: int | None = None):
                   r.num_penalties, r.result_status, s.categoria
              FROM results r
              JOIN sessions s ON s.session_uid = r.session_uid
-            WHERE s.categoria IN ('corrida','sprint') AND s.season_id = ?""",
-        (season_id,))
+            WHERE s.categoria IN ('corrida','sprint') AND s.season_id = ?
+              AND s.session_uid NOT IN (SELECT value FROM json_each(?))""",
+        (season_id, _reiniciadas()))
 
     pilotos: dict[str, dict] = {}
     equipes: dict[str, dict] = {}
@@ -593,8 +571,9 @@ def driver_profile(name: str, season_id: int | None = None):
              JOIN sessions s ON s.session_uid = r.session_uid
             WHERE r.driver_name = ? AND s.categoria IN ('corrida','sprint')
               AND s.season_id = ?
+              AND s.session_uid NOT IN (SELECT value FROM json_each(?))
             ORDER BY s.started_at""",
-        (name, season_id))
+        (name, season_id, _reiniciadas()))
     # recalcula os pontos de cada etapa pela tabela correta da categoria
     for c in corridas:
         c["points"] = _pontos(c["categoria"], c["position"])

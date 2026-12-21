@@ -174,7 +174,8 @@ def connect(path: Path | str = DB_PATH) -> sqlite3.Connection:
     conn.execute("PRAGMA journal_mode=WAL")  # captura e site escrevem juntos
     conn.executescript(SCHEMA)
     _migrar(conn)
-    from . import grid
+    from . import fimdesemana, grid
+    fimdesemana.corrigir_sprints_antigas(conn)
     grid.init(conn)
     _ensure_season(conn)
     return conn

@@ -431,7 +431,8 @@ def _handle(conn, session: Session, season_id: int, h, data: bytes, verbose: boo
             if verbose:
                 print(f"  [{code}] {headline}")
         if code == "SEND":
-            db.finish_session(conn, session.uid)
+            # SEND sai tambem no restart. Quem conclui a sessao e a
+            # classificacao final (bandeirada ou abandono de verdade)
             db.clear_live(conn)
 
     elif pid == packets.PKT_FINAL_CLASSIFICATION:
