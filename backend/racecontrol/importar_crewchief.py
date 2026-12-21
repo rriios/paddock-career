@@ -9,7 +9,7 @@ Uso (no Windows, dentro da pasta do Race Control):
 
     py -m racecontrol.importar_crewchief
 
-Ele acha o CrewChief sozinho no caminho padrao. Se estiver em outro lugar:
+No Paddock o botao fica em Configuracoes > Radio do engenheiro. Ele acha o CrewChief sozinho no caminho padrao. Se estiver em outro lugar:
 
     py -m racecontrol.importar_crewchief --origem "C:\\caminho\\Sounds"
 
@@ -294,61 +294,49 @@ def copiar_nomes_pilotos(origem: Path, indice: dict) -> int:
     return len(disponiveis)
 
 
+def importar(origem: str | None = None, limpar: bool = True) -> dict:
+    """Copia os clipes e grava o indice. FileNotFoundError se nao achar o pack."""
+    pasta = achar_origem(origem)
+    if not pasta:
+        raise FileNotFoundError("não encontrei a pasta Sounds do CrewChief")
+    DEST.mkdir(parents=True, exist_ok=True)
+    if limpar:
+        # so o que uma importacao anterior copiou; wav gravado a mao fica
+        try:
+            antigo = json.loads((DEST / "crewchief_index.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            antigo = {}
+        for nomes in antigo.get("frases", {}).values():
+            for nome in nomes:
+                (DEST / nome).unlink(missing_ok=True)
+        for sub in ("num", "nomes"):
+            shutil.rmtree(DEST / sub, ignore_errors=True)
+
+    indice = {"frases": {}, "numeros": False}
+    faltando = [chave for chave, pastas in MAPA_FRASES.items()
+                if not copiar_frase(pasta, chave, pastas, indice)]
+    numeros = copiar_numeros(pasta, indice)
+    nomes = copiar_nomes_pilotos(pasta, indice)
+    if not indice["frases"]:
+        raise FileNotFoundError(f"nenhuma fala conhecida em {pasta}")
+    (DEST / "crewchief_index.json").write_text(
+        json.dumps(indice, ensure_ascii=False, indent=2), encoding="utf-8")
+    return {"origem": str(pasta), "frases": len(indice["frases"]), "numeros": numeros,
+            "nomes": nomes, "faltando": faltando}
+
+
 def main():
     p = argparse.ArgumentParser(description="Importa sons do CrewChief")
     p.add_argument("--origem", help="pasta Sounds do CrewChief (se nao for o padrao)")
-    p.add_argument("--limpar", action="store_true",
-                   help="apaga os audios importados antes de copiar de novo")
     args = p.parse_args()
-
-    origem = achar_origem(args.origem)
-    if not origem:
-        print("Nao encontrei os sons do CrewChief.")
-        print("Rode com --origem apontando pra pasta 'Sounds', por exemplo:")
-        print(r'   py -m racecontrol.importar_crewchief --origem "C:\Users\voce\AppData\Local\CrewChiefV4\Sounds"')
-        return
-
-    print(f"CrewChief encontrado em: {origem}")
-    DEST.mkdir(parents=True, exist_ok=True)
-
-    if args.limpar:
-        for f in DEST.glob("*.wav"):
-            f.unlink()
-        if (DEST / "num").exists():
-            shutil.rmtree(DEST / "num")
-        if (DEST / "nomes").exists():
-            shutil.rmtree(DEST / "nomes")
-        print("Audios anteriores apagados.")
-
-    indice = {"frases": {}, "numeros": False}
-
-    print("\nCopiando frases:")
-    total_frases = 0
-    for chave, pastas in MAPA_FRASES.items():
-        n = copiar_frase(origem, chave, pastas, indice)
-        if n:
-            print(f"  {chave}: {n} variacoes")
-            total_frases += 1
-        else:
-            print(f"  {chave}: nao achei no pack (vai usar voz sintetizada)")
-
-    print("\nCopiando numeros para os encaixes de gap e posicao...")
-    n_num = copiar_numeros(origem, indice)
-    print(f"  {n_num} numeros copiados")
-
-    print("\nCopiando nomes de pilotos (pro engenheiro falar o nome)...")
-    n_nomes = copiar_nomes_pilotos(origem, indice)
-    print(f"  {n_nomes} pilotos com sobrenome encontrado no pack")
-
-    # grava o indice que o site le
-    (DEST / "crewchief_index.json").write_text(
-        json.dumps(indice, ensure_ascii=False, indent=2), encoding="utf-8")
-
-    print(f"\nPronto. {total_frases} frases e {n_num} numeros importados.")
-    print("Recarregue a pagina do Race Control (F5) e ligue o Engenheiro.")
-    if total_frases == 0:
-        print("\nNenhuma frase casou com as pastas esperadas. Seu pack pode ter")
-        print("nomes de pasta diferentes — me diga e eu ajusto o mapeamento.")
+    try:
+        r = importar(args.origem)
+    except FileNotFoundError as e:
+        raise SystemExit(f"{e}. Rode com --origem apontando pra pasta Sounds.")
+    print(f"Importado de {r['origem']}: {r['frases']} falas, {r['numeros']} numeros, "
+          f"{r['nomes']} nomes de pilotos.")
+    if r["faltando"]:
+        print("Sem clipe no pack (o radio fica calado): " + ", ".join(r["faltando"]))
 
 
 if __name__ == "__main__":

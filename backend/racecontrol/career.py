@@ -174,10 +174,11 @@ DEFAULT_SETTINGS = {
     # botoes "UDP Action" do volante (1 a 12; 0 = desligado)
     "botao_overlay": "1",       # mostra/esconde o overlay
     "botao_pagina": "2",        # troca a pagina do overlay
+    "radio_ativo": "0",         # engenheiro falando com os clipes do CrewChief
     "limite_pneu": "70",        # % de desgaste em que o pneu e dado como no fim
 }
 
-OVERLAY_PAGINAS = ("corrida", "estrategia")
+OVERLAY_PAGINAS = ("corrida", "estrategia", "campeonato")
 
 
 def _int_setting(conn, chave: str, padrao: int) -> int:
@@ -213,6 +214,8 @@ def set_settings(conn, values: dict):
             raise ValueError("porta UDP precisa ser um número de 1024 a 65535")
         if k == "udp_compartilhar" and str(v) not in ("0", "1"):
             raise ValueError("compartilhar porta precisa ser 0 ou 1")
+        if k == "radio_ativo" and str(v) not in ("0", "1"):
+            raise ValueError("rádio precisa ser 0 ou 1")
         if k == "udp_repassar":
             from .listener import parse_destinos
             porta = values.get("udp_porta") or get_settings(conn)["udp_porta"]

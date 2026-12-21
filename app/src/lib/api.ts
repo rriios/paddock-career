@@ -218,6 +218,7 @@ export interface Settings {
   botao_overlay: string;
   botao_pagina: string;
   limite_pneu: string;
+  radio_ativo: string;
 }
 
 export interface Engenheiro {
@@ -425,6 +426,26 @@ export interface CapturaStatus {
   dono: string | null;
 }
 
+/** Linha do campeonato projetado: pos_antes é a posição antes desta corrida. */
+export interface LinhaCampeonato {
+  piloto: string;
+  equipe: string;
+  pontos: number;
+  ganho?: number;
+  pos: number;
+  pos_antes: number | null;
+  jogador: boolean;
+  cor?: string;
+}
+
+export interface RadioStatus {
+  disponivel: boolean;
+  frases: number;
+  numeros: boolean;
+  nomes: number;
+  crewchief: string | null;
+}
+
 export interface Overlay {
   carreira: { id: number; piloto: string; equipe: string; numero: number; ano: number } | null;
   etapa: Round | null;
@@ -451,7 +472,8 @@ export interface Overlay {
   coletiva_pendente?: { id: number; round: number; gp: string } | null;
   cerimonia_pendente?: boolean;
   engenheiro: Engenheiro | null;
-  pagina: "corrida" | "estrategia";
+  pagina: "corrida" | "estrategia" | "campeonato";
+  campeonato: { pos: number; pos_antes: number | null; pontos: number; ganho: number; perto: LinhaCampeonato[] } | null;
   rival: { piloto: string; pos: number | null; diferenca_ms: number | null } | null;
 }
 

@@ -92,15 +92,8 @@ entrevistas nao se passam por falas de pilotos reais.
 pontos, vitorias, podios, grid medio contra chegada media, ganho medio de
 posicoes, punicoes, abandonos e o resultado etapa a etapa.
 
-**Engenheiro de pista (voz)** — na aba Ao vivo tem o botao "Engenheiro". Ligado,
-ele narra por voz o que acontece na corrida em tempo real, estilo radio da
-equipe: sua posicao e gap, entrada e saida de boxes, punicoes, safety car,
-abandonos, novo lider e danos. Prioriza o que e seu e fura a fila pra avisos
-urgentes. Usa a voz do proprio Windows pelo navegador — nao instala nada,
-funciona offline e sem custo. Como e o navegador que fala, funciona tambem no
-modo TV numa segunda tela. O botao precisa de um clique pra ligar (navegadores
-exigem interacao do usuario antes de tocar audio). Se a voz sair em ingles,
-instale uma voz em portugues em Configuracoes do Windows > Hora e idioma > Voz.
+**Engenheiro de pista (voz)** — virou o Radio do engenheiro do Paddock
+(Configuracoes). So toca clipe importado do CrewChief; sem clipe, silencio.
 
 **Modo TV** — virou janela do Paddock (tela Race Control > Abrir modo TV).
 

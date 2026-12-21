@@ -328,7 +328,7 @@ function Analise({ s }: { s: SessaoGp }) {
                   <td className="num">{r.position}</td>
                   <td><Faixa cor={r.cor} />{r.driver_name}{corrida && FORA[r.result_status] && <span className="tag">{FORA[r.result_status]}</span>}</td>
                   <td className="muted">{r.team_name}</td>
-                  {corrida && <><td className="dir">{r.grid_position || "box"}</td><td className="dir">{r.num_laps}</td><td className="dir">{r.num_pit_stops}</td></>}
+                  {corrida && <><td className="dir">{r.grid_position || "-"}</td><td className="dir">{r.num_laps}</td><td className="dir">{r.num_pit_stops}</td></>}
                   <td className="dir">{lapTime(r.best_lap_ms)}</td>
                   {corrida && <><td className="dir">{r.penalties_time ? `+${r.penalties_time}s` : "-"}</td><td className="dir"><b>{r.points}</b></td></>}
                 </tr>

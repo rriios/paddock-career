@@ -51,6 +51,13 @@ export function Comunicados({ lista }: { lista: Comunicado[] }) {
   );
 }
 
+/** Posições ganhas ou perdidas no campeonato em relação a antes da corrida. */
+export function Movimento({ pos, antes }: { pos: number; antes: number | null }) {
+  if (antes == null || antes === pos) return <span className="mov muted">=</span>;
+  const subiu = antes > pos;
+  return <span className={`mov ${subiu ? "ov-ok" : "ov-fim"}`}>{subiu ? "▲" : "▼"}{Math.abs(antes - pos)}</span>;
+}
+
 const W = 800;
 const PAD = 40;
 
