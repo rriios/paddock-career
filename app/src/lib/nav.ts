@@ -89,15 +89,21 @@ export function useConsoleNav(onBack?: () => void) {
 
     // controle: polling do Gamepad API com repeticao ao segurar
     let raf = 0;
-    const antes: Record<number, boolean> = {};
-    const repetir: Record<number, number> = {};
+    // estado por dispositivo: com volante e controle ligados juntos, um nao pode
+    // apagar o "ja estava pressionado" do outro
+    const porPad: Record<number, { antes: Record<number, boolean>; repetir: Record<number, number> }> =
+      {};
     const loop = (t: number) => {
       const pads = navigator.getGamepads?.() ?? [];
       for (const gp of pads) {
         if (!gp) continue;
         const botao = (i: number) => !!gp.buttons[i]?.pressed;
-        const eixoX = gp.axes[0] ?? 0;
-        const eixoY = gp.axes[1] ?? 0;
+        const { antes, repetir } = (porPad[gp.index] ??= { antes: {}, repetir: {} });
+        // So no mapeamento "standard" os eixos 0/1 sao o analogico esquerdo. Em
+        // volante e pedaleira eles sao direcao e pedais (a embreagem rolava a tela).
+        const analogico = gp.mapping === "standard";
+        const eixoX = analogico ? (gp.axes[0] ?? 0) : 0;
+        const eixoY = analogico ? (gp.axes[1] ?? 0) : 0;
         const estados: Record<number, boolean> = {
           12: botao(12) || eixoY < -0.6,
           13: botao(13) || eixoY > 0.6,
