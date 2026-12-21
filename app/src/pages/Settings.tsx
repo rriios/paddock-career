@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { AppCtx } from "../App";
-import { API, get, post, put, type ButtonEvents, type Settings, type TelemetryStatus } from "../lib/api";
+import { API, get, post, put, type ButtonEvents, type RadioStatus, type Settings, type TelemetryStatus } from "../lib/api";
 import { native } from "../lib/native";
 import { useAutoFocus } from "../lib/nav";
 import { GridDoJogoPanel } from "./GridJogo";
@@ -26,6 +26,72 @@ function Captura({ c }: { c: NonNullable<TelemetryStatus["captura"]> }) {
         </span>
       )}
     </p>
+  );
+}
+
+function RadioPanel({ ligado, onLigar }: { ligado: boolean; onLigar: (v: boolean) => void }) {
+  const [r, setR] = useState<RadioStatus | null>(null);
+  const [pasta, setPasta] = useState("");
+  const [msg, setMsg] = useState<{ ok: boolean; texto: string } | null>(null);
+  const [ocupado, setOcupado] = useState(false);
+  const carregar = () => get<RadioStatus>("/api/radio").then(setR).catch(() => {});
+  useEffect(() => {
+    carregar();
+  }, []);
+
+  const fazer = async (acao: () => Promise<string | null>) => {
+    setMsg(null);
+    setOcupado(true);
+    try {
+      const texto = await acao();
+      if (texto) setMsg({ ok: true, texto });
+    } catch (e) {
+      setMsg({ ok: false, texto: (e as Error).message });
+    }
+    setOcupado(false);
+  };
+  const importar = () =>
+    fazer(async () => {
+      const x = await post<{ frases: number; nomes: number }>("/api/radio/importar", { origem: pasta || null });
+      await carregar();
+      return `Importado: ${x.frases} falas e ${x.nomes} nomes de pilotos.`;
+    });
+
+  if (!r) return null;
+  return (
+    <>
+      <h2 className="section">Rádio do engenheiro</h2>
+      <p className="muted" style={{ lineHeight: 1.6 }}>
+        O engenheiro fala durante a corrida com os áudios do seu CrewChief: posições, bandeiras, box, punições, pneu,
+        combustível e gap. Sem áudio para um aviso, ele fica em silêncio. Se você corre com o CrewChief aberto, deixe
+        desligado para os dois não falarem juntos.
+      </p>
+      <p className={r.frases ? "ok-text" : "muted"}>
+        {r.frases
+          ? `${r.frases} falas e ${r.nomes} nomes de pilotos importados.`
+          : r.crewchief
+            ? `CrewChief encontrado em ${r.crewchief}. Falta importar os áudios.`
+            : "Não encontrei os áudios do CrewChief. Informe a pasta Sounds dele."}
+      </p>
+      {!r.crewchief && (
+        <div className="field">
+          <label>Pasta Sounds do CrewChief</label>
+          <input className="input" data-nav value={pasta} placeholder={"C:\\...\\CrewChiefV4\\Sounds"} onChange={(e) => setPasta(e.target.value)} />
+        </div>
+      )}
+      <div className="row">
+        <button className={`btn ${ligado ? "primary" : ""}`} data-nav disabled={!r.frases && !ligado} onClick={() => onLigar(!ligado)}>
+          Rádio {ligado ? "ligado" : "desligado"}
+        </button>
+        <button className="btn" data-nav disabled={ocupado || (!r.crewchief && !pasta)} onClick={importar}>
+          {ocupado ? "Copiando..." : r.frases ? "Importar de novo" : "Importar áudios"}
+        </button>
+        {r.frases > 0 && (
+          <button className="btn" data-nav disabled={ocupado} onClick={() => fazer(async () => (await post("/api/radio/testar"), null))}>Testar</button>
+        )}
+      </div>
+      {msg && <p className={msg.ok ? "ok-text" : "error"}>{msg.texto}</p>}
+    </>
   );
 }
 
@@ -248,6 +314,8 @@ export default function SettingsPage({ ctx }: { ctx: AppCtx }) {
             O overlay mede o desgaste e o consumo a cada volta e avisa em que volta o pneu chega nesse limite e se o
             combustível fecha a corrida.
           </p>
+
+          <RadioPanel ligado={sim(s.radio_ativo)} onLigar={(v) => salvar({ radio_ativo: v ? "1" : "0" })} />
 
           <h2 className="section">Race Control</h2>
           <p className="muted">A torre ao vivo, a análise das corridas e o modo TV agora ficam na tela Race Control do menu. O painel antigo segue aqui para o que não migrou: gerar card da corrida e o gerador de texto.</p>

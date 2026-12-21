@@ -10,8 +10,10 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from . import (buttons, career, career_data, cerimonia, coletiva, halldafama,
-               listener, news, season, social, system)
+               listener, news, season, social, system, transmissao)
 from . import grid as game_grid
+from . import importar_crewchief
+from . import radio as engenheiro_voz
 
 router = APIRouter(prefix="/api")
 
@@ -409,8 +411,8 @@ def sync():
 
 # ------------------------------------------------------------ overlay
 
-def _live() -> dict:
-    row = _c().execute("SELECT payload, updated_at FROM live WHERE id = 1").fetchone()
+def _live(conn=None) -> dict:
+    row = (conn or _c()).execute("SELECT payload, updated_at FROM live WHERE id = 1").fetchone()
     if not row:
         return {"ativo": False}
     live = json.loads(row["payload"])
@@ -420,7 +422,16 @@ def _live() -> dict:
 
 @router.get("/career/overlay")
 def overlay():
-    return _erro(career.overlay, _c(), _live())
+    live = _live()
+    d = _erro(career.overlay, _c(), live)
+    d["campeonato"] = _erro(transmissao.campeonato_overlay, _c(), live)
+    return d
+
+
+@router.get("/tv")
+def tv():
+    """Tudo que a janela da TV precisa, numa leitura so."""
+    return _erro(transmissao.tv, _c(), _live())
 
 
 @router.get("/careers/{cid}/briefing")
@@ -477,6 +488,46 @@ def buttons_since(since: int = 0):
         for e in eventos:
             e["funcao"] = career.funcao_do_botao(_c(), e["acao"])
     return {"seq": seq, "eventos": eventos, "ultimo": buttons.ultimo()}
+
+
+# ------------------------------------------------------------ radio
+
+class ImportarIn(BaseModel):
+    origem: str | None = None
+
+
+@router.get("/radio")
+def radio_status():
+    """O que ja foi importado do CrewChief e se da pra importar."""
+    i = engenheiro_voz.ler_indice()
+    achado = importar_crewchief.achar_origem(None)
+    return {"disponivel": engenheiro_voz.disponivel(),
+            "frases": len(i["frases"]) if i else 0,
+            "numeros": bool(i and i.get("numeros")),
+            "nomes": len(i.get("nomes_pilotos", {})) if i else 0,
+            "crewchief": achado and str(achado)}
+
+
+@router.post("/radio/importar")
+def radio_importar(body: ImportarIn):
+    try:
+        return importar_crewchief.importar((body.origem or "").strip().strip('"') or None)
+    except FileNotFoundError as e:
+        raise HTTPException(404, str(e))
+    except OSError as e:
+        raise HTTPException(500, f"não deu para copiar os áudios: {e}")
+
+
+@router.post("/radio/testar")
+def radio_testar():
+    if not engenheiro_voz.radio.falar([("frase", "radio_ativo")], True):
+        raise HTTPException(404, "o áudio de teste não foi importado do CrewChief")
+    return {"ok": True}
+
+
+def iniciar_radio(conn):
+    engenheiro_voz.radio.iniciar(
+        conn, _live, lambda c: career.get_settings(c)["radio_ativo"] == "1")
 
 
 @router.get("/health")

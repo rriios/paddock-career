@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { Movimento } from "../components/Corrida";
+import { sobrenome } from "../lib/corrida";
 import { get, gap, type Engenheiro, type Overlay as OverlayData } from "../lib/api";
 
 // Janela transparente por cima do jogo. Não recebe clique (o Rust liga
@@ -27,7 +29,11 @@ export default function Overlay() {
   if (!o?.carreira) return null;
   const j = o.jogador;
   const eng = o.ao_vivo ? o.engenheiro : null;
-  const estrategia = o.pagina === "estrategia" && !!eng;
+  // página sem dado agora cai na próxima que tem
+  const camp = o.ao_vivo ? o.campeonato : null;
+  const paginas = ["corrida", ...(eng ? ["estrategia"] : []), ...(camp ? ["campeonato"] : [])];
+  const pagina = paginas.includes(o.pagina) ? o.pagina : "corrida";
+  const estrategia = pagina === "estrategia";
 
   return (
     <div className="ov">
@@ -48,6 +54,8 @@ export default function Overlay() {
 
       {estrategia ? (
         <Estrategia eng={eng!} volta={o.volta} />
+      ) : pagina === "campeonato" ? (
+        <Campeonato c={camp!} />
       ) : (
         <>
       {j && (
@@ -62,6 +70,12 @@ export default function Overlay() {
             </div>
           )}
           {j.punicao_s > 0 && <div className="ov-line"><span className="muted">Punição</span><b style={{ color: "var(--fail)" }}>+{j.punicao_s}s</b></div>}
+          {camp && (
+            <div className="ov-line">
+              <span className="muted">Campeonato agora</span>
+              <b>P{camp.pos} <Movimento pos={camp.pos} antes={camp.pos_antes} /></b>
+            </div>
+          )}
           {o.rival?.pos != null && (
             <div className="ov-line">
               <span className="muted">Rival · {o.rival.piloto.split(" ").slice(-1)[0]}</span>
@@ -88,14 +102,13 @@ export default function Overlay() {
         </>
       )}
 
-      {eng && (
+      {paginas.length > 1 && (
         <div className="ov-dots">
-          <span className={!estrategia ? "on" : ""} />
-          <span className={estrategia ? "on" : ""} />
+          {paginas.map((p) => <span key={p} className={p === pagina ? "on" : ""} />)}
         </div>
       )}
 
-      {!estrategia && o.palpite?.p1 && (
+      {pagina === "corrida" && o.palpite?.p1 && (
         <div className="muted" style={{ fontSize: 11, marginTop: 8 }}>
           Seu palpite: {[o.palpite.p1, o.palpite.p2, o.palpite.p3].filter(Boolean).join(" · ")}
         </div>
@@ -106,6 +119,21 @@ export default function Overlay() {
       ))}
       {o.noticias_urgentes?.map((n) => (
         <div key={n} className="ov-toast urgente">URGENTE · {n}</div>
+      ))}
+    </div>
+  );
+}
+
+// Página 3: o campeonato se a corrida acabasse com as posições de agora.
+function Campeonato({ c }: { c: NonNullable<OverlayData["campeonato"]> }) {
+  return (
+    <div style={{ marginBottom: 8 }}>
+      <div className="eyebrow" style={{ fontSize: 10, margin: "6px 0 2px" }}>Se acabasse agora</div>
+      {c.perto.map((p) => (
+        <div key={p.piloto} className="ov-line">
+          <span className={p.jogador ? "" : "muted"}>P{p.pos} {sobrenome(p.piloto)} <Movimento pos={p.pos} antes={p.pos_antes} /></span>
+          <b>{p.pontos}{p.ganho ? <span className="ov-ok"> +{p.ganho}</span> : null}</b>
+        </div>
       ))}
     </div>
   );

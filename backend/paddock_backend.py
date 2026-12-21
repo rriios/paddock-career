@@ -69,7 +69,7 @@ def main():
     import uvicorn
     from fastapi.middleware.cors import CORSMiddleware
 
-    from racecontrol import api, career, career_api, db, listener, system
+    from racecontrol import api, career, career_api, db, listener, radio, system
 
     career_api.bind(api.conn)
     api.app.include_router(career_api.router)
@@ -133,6 +133,9 @@ def main():
                 log.exception("sync da carreira falhou")
             time.sleep(3)
     threading.Thread(target=sincronizar, name="sync", daemon=True).start()
+
+    if radio.disponivel() and not a.no_capture:
+        career_api.iniciar_radio(db.connect())
 
     if a.parent_pid:
         threading.Thread(target=_vigiar_pai, args=(a.parent_pid,), daemon=True).start()

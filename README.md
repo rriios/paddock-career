@@ -75,6 +75,16 @@ desktop para Windows (Tauri) com o **Race Control** embutido.
 - **Modo TV:** janela separada, em tela cheia no monitor que você escolher (ou
   em janela, com um monitor só). `Esc` fecha. Na quali mostra a diferença para a
   melhor volta; as cores das equipes são as que o jogo mandou, mod incluso.
+  - **Campeonato ao vivo:** a tabela se a corrida acabasse com as posições de
+    agora, na TV e na terceira página do overlay. Punição de tempo ainda não
+    cumprida não entra na conta.
+  - **Destaques automáticos:** brigas a menos de 1 s, seu rival, paradas, volta
+    mais rápida, punições e abandonos.
+  - **Antes e depois:** grid, previsão e rival até a largada; pódio, manchetes e
+    movimento no campeonato por 30 minutos depois da bandeirada.
+- **Rádio do engenheiro:** fala na corrida com os áudios importados do seu
+  CrewChief (Configurações). Sem áudio para o aviso, fica em silêncio; nunca usa
+  voz sintetizada. Vem desligado, para não falar junto com o CrewChief.
 - O painel antigo do Race Control continua em Configurações para gerar o card da
   corrida e configurar o gerador de texto.
 

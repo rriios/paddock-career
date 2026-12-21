@@ -128,6 +128,8 @@ def test_funcao_do_botao_e_pagina(conn):
     assert career.overlay(conn, {"ativo": False})["pagina"] == "corrida"
     buttons.registrar(2)
     assert career.overlay(conn, {"ativo": False})["pagina"] == "estrategia"
+    buttons.registrar(2)
+    assert career.overlay(conn, {"ativo": False})["pagina"] == "campeonato"
     career.set_settings(conn, {"botao_pagina": "0"})
     assert career.overlay(conn, {"ativo": False})["pagina"] == "corrida"
     with pytest.raises(ValueError):
