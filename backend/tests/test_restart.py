@@ -231,3 +231,10 @@ def test_corrida_da_china_ignorada_volta_pra_etapa_reaberta(conn):
     assert career.get(conn, outra)["current_round"] == 1
     career.init(conn)
     assert career.get(conn, cid)["stats"]["pontos"] == 3 + 18
+
+
+def test_abrir_o_app_nao_deixa_o_banco_travado(tmp_path):
+    """Transacao aberta no arranque trava a captura, que escreve por outra conexao."""
+    c = db.connect(tmp_path / "t.db")
+    career.init(c)
+    assert not c.in_transaction

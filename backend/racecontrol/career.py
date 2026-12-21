@@ -1509,6 +1509,7 @@ def _reparar_sprints(conn):
                     WHERE kind = 'quali' AND session_uid IN (
                         SELECT session_uid FROM sessions
                         WHERE session_type BETWEEN 10 AND 14)""")
+    conn.commit()       # sem isto a transacao fica aberta e trava a captura
     erradas = _rows(conn, """
         SELECT cs.career_id, cs.round, cs.session_uid, s.categoria, s.session_type,
                s.weekend, r.has_sprint
