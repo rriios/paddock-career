@@ -88,6 +88,27 @@ export interface CareerResult {
   source: string;
 }
 
+export interface LinhaClassificacao {
+  piloto: string;
+  equipe: string;
+  largada: number | null;
+  dnf: boolean;
+  jogador: boolean;
+}
+
+export interface Classificacao {
+  round: number;
+  kind: "corrida" | "sprint";
+  gp: string;
+  origem: "manual" | "telemetria" | "grid";
+  status: "pending" | "done" | "skipped";
+  has_sprint: boolean;
+  volta_rapida: boolean;
+  punicoes: number;
+  equipes: string[];
+  linhas: LinhaClassificacao[];
+}
+
 export interface Career {
   id: number;
   driver_name: string;

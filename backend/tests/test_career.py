@@ -28,13 +28,24 @@ def conn(tmp_path):
     return c
 
 
+# estrutura de um fim de semana com sprint como o F1 25 manda no pacote Session:
+# TL1, sprint shootout, sprint (15), Q1-Q3, corrida (16)
+FDS_SPRINT = [1, 10, 11, 12, 15, 5, 6, 7, 16]
+FDS_NORMAL = [1, 2, 3, 5, 6, 7, 15]
+
+
 def gravar_sessao(conn, track_id, categoria, ordem, grid=None, player_idx=0,
-                  best=None, status=None, penalidades=None):
-    """ordem: lista de vehicle_idx na ordem de chegada."""
+                  best=None, status=None, penalidades=None, stype=None,
+                  weekend="auto"):
+    """ordem: lista de vehicle_idx na ordem de chegada. categoria "sprint" grava
+    como o jogo manda (tipo 15 num fim de semana com sprint)."""
     uid = str(next(_uid))
-    stype = {"corrida": 15, "sprint": 16, "quali": 9}[categoria]
+    if stype is None:
+        stype = {"corrida": 15, "sprint": 15, "quali": 9}[categoria]
+    if weekend == "auto":
+        weekend = FDS_SPRINT if categoria == "sprint" else FDS_NORMAL
     db.upsert_session(conn, uid, 1, track_id, f"pista {track_id}", stype, categoria,
-                      20, 0)
+                      20, 0, weekend)
     db.set_player_idx(conn, uid, player_idx)
     db.upsert_drivers(conn, uid, [(uid, i, n, 0, e, i, int(i != player_idx))
                                   for i, n, e in GRID])

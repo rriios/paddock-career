@@ -31,6 +31,7 @@ from . import coletiva
 from . import engineer
 from . import grid as game_grid
 from . import news
+from . import resultados
 from . import season
 from . import social
 
@@ -74,7 +75,7 @@ CREATE TABLE IF NOT EXISTS career_sessions (
 CREATE TABLE IF NOT EXISTS career_results (
     career_id      INTEGER,
     round          INTEGER,
-    kind           TEXT,                     -- corrida | sprint | quali
+    kind           TEXT,                     -- corrida | sprint | quali | shootout
     position       INTEGER,
     grid           INTEGER,
     points         INTEGER,
@@ -148,11 +149,13 @@ def init(conn: sqlite3.Connection):
         conn.execute("ALTER TABLE careers ADD COLUMN calendario_livre INTEGER DEFAULT 0")
     conn.commit()
     game_grid.init(conn)
+    resultados.init(conn)
     news.init(conn)
     season.init(conn)
     coletiva.init(conn)
     cerimonia.init(conn)
     social.init(conn)
+    _reparar_sprints(conn)
 
 
 # ------------------------------------------------------------ configuracoes
@@ -368,6 +371,12 @@ def get(conn, career_id: int) -> dict | None:
                                    "WHERE career_id = ?", (career_id,))["n"]
     c["next_round"] = _one(conn, "SELECT * FROM career_rounds WHERE career_id = ? "
                                  "AND round = ?", (career_id, c["current_round"]))
+    if c["next_round"]:
+        # o que ja entrou da etapa em andamento (shootout, sprint, quali)
+        c["next_round"]["results"] = {
+            r["kind"]: r for r in _rows(conn, "SELECT * FROM career_results WHERE "
+                                              "career_id = ? AND round = ?",
+                                        (career_id, c["current_round"]))}
     return c
 
 
@@ -440,20 +449,13 @@ def calendar(conn, career_id: int) -> list[dict]:
 # ------------------------------------------------------------ campeonato
 
 def standings(conn, career_id: int, ate_round: int | None = None) -> dict:
-    """Campeonato da carreira: so as sessoes ligadas (+ resultados manuais
-    do jogador). O piloto do jogador aparece com o nome da carreira.
+    """Campeonato da carreira: sprints e corridas ligadas ou lancadas a mao
+    com o grid inteiro (+ resultados manuais so do jogador). O piloto do
+    jogador aparece com o nome da carreira.
     ate_round: tabela como estava depois daquela etapa."""
     c = _one(conn, "SELECT * FROM careers WHERE id = ?", (career_id,))
     if not c:
         raise KeyError("carreira não existe")
-    sessoes = _rows(conn, """SELECT cs.session_uid, cs.categoria, cs.round,
-                                    s.player_idx
-                             FROM career_sessions cs
-                             JOIN sessions s ON s.session_uid = cs.session_uid
-                             WHERE cs.career_id = ? AND cs.round IS NOT NULL
-                               AND cs.round <= ?
-                               AND cs.categoria IN ('corrida', 'sprint')""",
-                    (career_id, ate_round if ate_round is not None else 10_000))
     pilotos: dict[str, dict] = {}
     equipes: dict[str, dict] = {}
 
@@ -471,22 +473,18 @@ def standings(conn, career_id: int, ate_round: int | None = None) -> dict:
         if kind == "corrida" and not dnf and pos == 1:
             e["vitorias"] += 1
 
-    rounds_telemetria = set()
-    for s in sessoes:
-        rounds_telemetria.add((s["round"], s["categoria"]))
-        for r in _rows(conn, "SELECT * FROM results WHERE session_uid = ?",
-                       (s["session_uid"],)):
-            is_player = r["vehicle_idx"] == s["player_idx"]
-            nome = c["driver_name"] if is_player else r["driver_name"]
-            equipe = c["team_name"] if is_player else r["team_name"]
-            dnf = r["result_status"] not in ("terminou", "ativo")
-            add(nome, equipe, s["categoria"], r["position"], dnf, is_player)
+    com_grid = set()
+    for kind in PONTUAVEIS:
+        for etapa in resultados.da_carreira(conn, career_id, kind, ate_round):
+            com_grid.add((etapa["round"], kind))
+            for r in etapa["linhas"]:
+                add(r["piloto"], r["equipe"], kind, r["pos"], r["dnf"], r["jogador"])
 
     for r in _rows(conn, "SELECT * FROM career_results WHERE career_id = ? "
                          "AND source = 'manual' AND kind IN ('corrida', 'sprint') "
                          "AND round <= ?",
                    (career_id, ate_round if ate_round is not None else 10_000)):
-        if (r["round"], r["kind"]) in rounds_telemetria:
+        if (r["round"], r["kind"]) in com_grid:
             continue
         add(c["driver_name"], c["team_name"], r["kind"], r["position"], r["dnf"], True)
 
@@ -928,22 +926,37 @@ def _resultado_jogador(conn, uid: str) -> tuple[dict | None, dict | None]:
     return jogador, comp
 
 
+def _kind_da_sessao(conn, uid: str, categoria: str) -> str:
+    """Tipo de resultado da carreira. O sprint shootout e uma quali, mas nao
+    e a quali da corrida: fica separado pra nao virar pole nem grid."""
+    if categoria == "quali":
+        s = _one(conn, "SELECT session_type FROM sessions WHERE session_uid = ?", (uid,))
+        if s and s["session_type"] in ap.SPRINT_SHOOTOUT:
+            return "shootout"
+    return categoria
+
+
 def _gravar_resultado(conn, career_id, rnd, kind, uid):
     jogador, comp = _resultado_jogador(conn, uid)
     if not jogador:
         return None
+    kind = _kind_da_sessao(conn, uid, kind)
+    if kind == "shootout":
+        kind_pts = "quali"
+    else:
+        kind_pts = kind
     res = _rows(conn, "SELECT best_lap_ms FROM results WHERE session_uid = ? "
                       "AND best_lap_ms > 0", (uid,))
     melhor = min((r["best_lap_ms"] for r in res), default=None)
     dnf = int(jogador["result_status"] not in ("terminou", "ativo"))
     linha = {
         "position": jogador["position"], "grid": jogador["grid_position"],
-        "points": 0 if (dnf or kind == "quali") else _pontos(kind, jogador["position"]),
+        "points": 0 if (dnf or kind_pts == "quali") else _pontos(kind, jogador["position"]),
         "best_lap_ms": jogador["best_lap_ms"],
-        "fastest_lap": int(kind != "quali" and bool(melhor)
+        "fastest_lap": int(kind_pts != "quali" and bool(melhor)
                            and jogador["best_lap_ms"] == melhor),
         "num_penalties": jogador["num_penalties"] or 0,
-        "dnf": dnf if kind != "quali" else 0,
+        "dnf": dnf if kind_pts != "quali" else 0,
         "teammate_pos": comp["position"] if comp else None,
     }
     conn.execute("""INSERT OR REPLACE INTO career_results
@@ -1119,22 +1132,23 @@ def sync(conn, career_id: int | None = None) -> list[dict]:
         alvo = next((r for r in pendentes
                      if _pista_bate(r, s["track_id"], aceitar_teste)), None)
         livre = bool(c["calendario_livre"])
-        if livre and alvo and s["categoria"] == "sprint" and not alvo["has_sprint"]:
-            conn.execute("UPDATE career_rounds SET has_sprint = 1 WHERE career_id = ? "
-                         "AND round = ?", (cid, alvo["round"]))
-            alvo["has_sprint"] = 1
         if livre and not alvo and (s["track_id"] != TEST_TRACK or aceitar_teste):
             alvo = _etapa_nova(conn, cid, s["track_id"], s["categoria"] == "sprint")
             eventos.append({"tipo": "etapa_criada", "round": alvo["round"],
                             "gp": alvo["gp_name"]})
             pendentes = []   # etapa nova nao pula as planejadas
-        if not alvo or (s["categoria"] == "sprint" and not alvo["has_sprint"]
-                        and s["track_id"] != TEST_TRACK):
+        if not alvo:
             conn.execute("INSERT INTO career_sessions (career_id, session_uid, round, "
                          "categoria) VALUES (?, ?, NULL, ?)",
                          (cid, s["session_uid"], s["categoria"]))
             conn.commit()
             continue
+        s["categoria"] = _categoria_na_etapa(conn, cid, s, alvo)
+        if s["categoria"] == "sprint" and not alvo["has_sprint"]:
+            # o proprio jogo disse que o fim de semana tem sprint
+            conn.execute("UPDATE career_rounds SET has_sprint = 1 WHERE career_id = ? "
+                         "AND round = ?", (cid, alvo["round"]))
+            alvo["has_sprint"] = 1
         # etapas puladas no meio do caminho
         for r in pendentes:
             if r["round"] < alvo["round"]:
@@ -1161,6 +1175,25 @@ def sync(conn, career_id: int | None = None) -> list[dict]:
     return eventos
 
 
+def _categoria_na_etapa(conn, cid: int, s: dict, etapa: dict) -> str:
+    """Categoria da sessao dentro da etapa. Com a estrutura do fim de semana
+    gravada, vale a do listener. Sessao sem estrutura (capturada antes da
+    correcao): num fim de semana com sprint o jogo manda a sprint como 15
+    ("Race") e a corrida principal como 16 ("Race 2"); so trata o 15 como
+    sprint quando a etapa tem sprint e um sprint shootout ja foi ligado a ela."""
+    if s.get("weekend"):
+        return s["categoria"]
+    if (s["categoria"] == "corrida" and s["session_type"] == 15
+            and etapa.get("has_sprint") and _one(
+                conn, """SELECT 1 x FROM career_sessions cs
+                         JOIN sessions x ON x.session_uid = cs.session_uid
+                         WHERE cs.career_id = ? AND cs.round = ?
+                           AND x.session_type BETWEEN 10 AND 14""",
+                (cid, etapa["round"]))):
+        return "sprint"
+    return s["categoria"]
+
+
 def _fechar_etapa(conn, cid: int, rnd: int, corrida: dict | None,
                   race_uid: str | None) -> list[dict]:
     c = _one(conn, "SELECT * FROM careers WHERE id = ?", (cid,))
@@ -1170,8 +1203,10 @@ def _fechar_etapa(conn, cid: int, rnd: int, corrida: dict | None,
     else:
         conn.execute("UPDATE career_challenges SET status = 'fail' WHERE "
                      "career_id = ? AND round = ? AND status = 'pending'", (cid, rnd))
-    quali = _one(conn, "SELECT session_uid FROM career_sessions WHERE career_id = ? "
-                       "AND round = ? AND categoria = 'quali' ORDER BY linked_at DESC",
+    quali = _one(conn, "SELECT cs.session_uid FROM career_sessions cs JOIN sessions s "
+                       "ON s.session_uid = cs.session_uid WHERE cs.career_id = ? "
+                       "AND cs.round = ? AND cs.categoria = 'quali' "
+                       "AND s.session_type BETWEEN 5 AND 9 ORDER BY cs.linked_at DESC",
                  (cid, rnd))
     player_idx = None
     if race_uid:
@@ -1270,28 +1305,257 @@ def skip_round(conn, cid: int, rnd: int):
 
 
 def manual_result(conn, cid: int, rnd: int, data: dict) -> list[dict]:
-    """Resultado informado pelo jogador numa etapa sem telemetria."""
+    """Resultado so do jogador numa etapa sem telemetria (corrida ou sprint).
+    Pra lancar o grid inteiro use salvar_classificacao."""
     c = _one(conn, "SELECT * FROM careers WHERE id = ?", (cid,))
     if not c or rnd != c["current_round"]:
         raise ValueError("só da pra lançar resultado na etapa atual")
+    kind = data.get("kind") or "corrida"
+    if kind not in PONTUAVEIS:
+        raise ValueError("tipo de resultado inválido")
     pos = int(data["position"])
     grid = int(data.get("grid") or 0) or None
-    if not (1 <= pos <= 22):
-        raise ValueError("posição deve ser de 1 a 22")
+    if not (1 <= pos <= 24):
+        raise ValueError("posição deve ser de 1 a 24")
     dnf = int(bool(data.get("dnf")))
     linha = {"position": pos, "grid": grid,
-             "points": 0 if dnf else _pontos("corrida", pos),
+             "points": 0 if dnf else _pontos(kind, pos),
              "best_lap_ms": None, "fastest_lap": int(bool(data.get("fastest_lap"))),
              "num_penalties": int(data.get("num_penalties") or 0), "dnf": dnf,
              "teammate_pos": int(data["teammate_pos"]) if data.get("teammate_pos") else None}
+    _gravar_linha_manual(conn, cid, rnd, kind, linha)
+    if kind == "sprint":
+        _marcar_sprint(conn, cid, rnd)
+        return [{"tipo": "sprint_lancada", "round": rnd}]
+    return _fechar_etapa(conn, cid, rnd, linha, None)
+
+
+def _gravar_linha_manual(conn, cid, rnd, kind, linha):
     conn.execute("""INSERT OR REPLACE INTO career_results
                         (career_id, round, kind, position, grid, points, best_lap_ms,
                          fastest_lap, num_penalties, dnf, teammate_pos, source)
-                    VALUES (?, ?, 'corrida', ?, ?, ?, ?, ?, ?, ?, ?, 'manual')""",
-                 (cid, rnd, pos, grid, linha["points"], None, linha["fastest_lap"],
-                  linha["num_penalties"], dnf, linha["teammate_pos"]))
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'manual')""",
+                 (cid, rnd, kind, linha["position"], linha["grid"], linha["points"],
+                  linha["best_lap_ms"], linha["fastest_lap"], linha["num_penalties"],
+                  linha["dnf"], linha["teammate_pos"]))
     conn.commit()
+
+
+def _marcar_sprint(conn, cid, rnd):
+    conn.execute("UPDATE career_rounds SET has_sprint = 1 WHERE career_id = ? AND "
+                 "round = ?", (cid, rnd))
+    conn.commit()
+
+
+# ------------------------------------------------------------ classificacao completa
+
+def _etapa_editavel(conn, cid: int, rnd: int) -> tuple[dict, dict]:
+    c = _one(conn, "SELECT * FROM careers WHERE id = ?", (cid,))
+    if not c:
+        raise KeyError("carreira não existe")
+    etapa = _one(conn, "SELECT * FROM career_rounds WHERE career_id = ? AND round = ?",
+                 (cid, rnd))
+    if not etapa:
+        raise KeyError("etapa não existe")
+    atual = etapa["status"] == "pending" and rnd == c["current_round"] and not c["finished"]
+    if etapa["status"] != "done" and not atual:
+        raise ValueError("só dá pra lançar ou editar a etapa atual ou uma já corrida")
+    return c, etapa
+
+
+def classificacao(conn, cid: int, rnd: int, kind: str) -> dict:
+    """Classificacao pra tela de lancar/editar: a ja lancada, a capturada, ou
+    o grid da carreira em branco (jogador + pilotos de cada equipe)."""
+    if kind not in PONTUAVEIS:
+        raise ValueError("tipo de resultado inválido")
+    c, etapa = _etapa_editavel(conn, cid, rnd)
+    eu = _one(conn, "SELECT * FROM career_results WHERE career_id = ? AND round = ? "
+                    "AND kind = ?", (cid, rnd, kind))
+    atual = resultados.da_etapa(conn, cid, rnd, kind, c)
+    outra = None if atual else resultados.da_etapa(
+        conn, cid, rnd, "sprint" if kind == "corrida" else "corrida", c)
+    if atual or outra:
+        # sem resultado ainda: parte dos pilotos da outra prova do fim de
+        # semana (mesmo grid do jogo), sem largada
+        base = atual or outra
+        origem = atual["origem"] if atual else "grid"
+        linhas = [{"piloto": r["piloto"], "equipe": r["equipe"],
+                   "largada": r["grid"] if atual else None,
+                   "dnf": bool(r["dnf"]) if atual else False,
+                   "jogador": bool(r["jogador"])}
+                  for r in sorted(base["linhas"], key=lambda r: r["pos"] or 99)]
+    else:
+        origem = "grid"
+        linhas = [{"piloto": c["driver_name"], "equipe": c["team_name"],
+                   "largada": None, "dnf": False, "jogador": True}]
+        for t in cd.teams_of(c):
+            for d in t.get("drivers") or []:
+                if _mesmo_piloto(d, c["driver_name"]) and t["name"] == c["team_name"]:
+                    continue
+                linhas.append({"piloto": d, "equipe": t["name"], "largada": None,
+                               "dnf": False, "jogador": False})
+        if eu:
+            # so o resultado do jogador lancado antes: ele vai pra posicao dele
+            j = linhas.pop(0)
+            j["largada"], j["dnf"] = eu["grid"], bool(eu["dnf"])
+            linhas.insert(min(max((eu["position"] or 1) - 1, 0), len(linhas)), j)
+    return {"round": rnd, "kind": kind, "gp": etapa["gp_name"], "origem": origem,
+            "status": etapa["status"], "has_sprint": bool(etapa["has_sprint"]),
+            "volta_rapida": bool(eu and eu["fastest_lap"]),
+            "punicoes": (eu and eu["num_penalties"]) or 0,
+            "equipes": [t["name"] for t in cd.teams_of(c)],
+            "linhas": linhas}
+
+
+def _validar_linhas(linhas: list[dict]) -> list[dict]:
+    out, nomes, largadas = [], set(), set()
+    for i, l in enumerate(linhas or [], start=1):
+        nome = str(l.get("piloto") or "").strip()[:40]
+        equipe = str(l.get("equipe") or "").strip()[:40]
+        if not nome:
+            raise ValueError(f"P{i} está sem nome de piloto")
+        if nome.lower() in nomes:
+            raise ValueError(f"{nome} aparece duas vezes")
+        nomes.add(nome.lower())
+        largada = l.get("largada")
+        largada = int(largada) if largada not in (None, "", 0, "0") else None
+        if largada is not None:
+            if not (1 <= largada <= len(linhas)):
+                raise ValueError(f"largada de {nome} fora de 1 a {len(linhas)}")
+            if largada in largadas:
+                raise ValueError(f"dois pilotos largando em P{largada}")
+            largadas.add(largada)
+        out.append({"pos": i, "piloto": nome, "equipe": equipe or "-",
+                    "grid": largada, "dnf": int(bool(l.get("dnf"))),
+                    "jogador": int(bool(l.get("jogador")))})
+    if len(out) < 2:
+        raise ValueError("a classificação precisa de pelo menos 2 pilotos")
+    if len(out) > 30:
+        raise ValueError("classificação com mais de 30 pilotos")
+    if sum(l["jogador"] for l in out) != 1:
+        raise ValueError("marque exatamente uma linha como sua")
+    return out
+
+
+def salvar_classificacao(conn, cid: int, rnd: int, kind: str, data: dict) -> list[dict]:
+    """Grava a classificacao completa (chegada = ordem da lista, largada e
+    abandono de cada um). Na etapa atual, a corrida fecha a etapa; a sprint
+    so fica registrada. Numa etapa ja corrida e so uma correcao: campeonato,
+    noticias e premios passam a usar esta classificacao."""
+    if kind not in PONTUAVEIS:
+        raise ValueError("tipo de resultado inválido")
+    c, etapa = _etapa_editavel(conn, cid, rnd)
+    linhas = _validar_linhas(data.get("linhas"))
+    conn.execute("DELETE FROM career_classificacao WHERE career_id = ? AND round = ? "
+                 "AND kind = ?", (cid, rnd, kind))
+    conn.executemany(
+        """INSERT INTO career_classificacao (career_id, round, kind, pos, piloto, equipe,
+                                             grid, dnf, jogador)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        [(cid, rnd, kind, l["pos"], l["piloto"], l["equipe"], l["grid"], l["dnf"],
+          l["jogador"]) for l in linhas])
+    eu = next(l for l in linhas if l["jogador"])
+    comp = next((l for l in linhas if not l["jogador"] and l["equipe"] == eu["equipe"]),
+                None)
+    antes = _one(conn, "SELECT * FROM career_results WHERE career_id = ? AND round = ? "
+                       "AND kind = ?", (cid, rnd, kind))
+    linha = {"position": eu["pos"], "grid": eu["grid"],
+             "points": 0 if eu["dnf"] else _pontos(kind, eu["pos"]),
+             "best_lap_ms": antes["best_lap_ms"] if antes else None,
+             "fastest_lap": int(bool(data.get("volta_rapida"))),
+             "num_penalties": int(data.get("punicoes") or 0), "dnf": eu["dnf"],
+             "teammate_pos": comp["pos"] if comp else None}
+    _gravar_linha_manual(conn, cid, rnd, kind, linha)
+    if kind == "sprint" and not etapa["has_sprint"]:
+        _marcar_sprint(conn, cid, rnd)
+    _touch(conn, cid)
+    conn.commit()
+    if etapa["status"] == "done":
+        if kind == "corrida":
+            _fechar_desafios(conn, cid, rnd, linha)
+        return [{"tipo": "resultado_corrigido", "round": rnd, "kind": kind}]
+    if kind == "sprint":
+        return [{"tipo": "sprint_lancada", "round": rnd}]
     return _fechar_etapa(conn, cid, rnd, linha, None)
+
+
+# ------------------------------------------------------------ reparo da sprint
+
+def _reparar_sprints(conn):
+    """Ate a v0.1 a sprint (que o jogo manda como "Race", tipo 15) entrava como
+    corrida principal: fechava a etapa com a pontuacao da corrida. Aqui ela
+    vira sprint e, se nada aconteceu depois, a etapa reabre pra receber a
+    corrida de verdade. So mexe em sessao sem estrutura do fim de semana
+    gravada (as novas ja chegam com a categoria certa)."""
+    # sprint shootout gravado como quali da corrida
+    conn.execute("""UPDATE OR IGNORE career_results SET kind = 'shootout'
+                    WHERE kind = 'quali' AND session_uid IN (
+                        SELECT session_uid FROM sessions
+                        WHERE session_type BETWEEN 10 AND 14)""")
+    erradas = _rows(conn, """
+        SELECT cs.career_id, cs.round, cs.session_uid, s.categoria, s.session_type,
+               s.weekend, r.has_sprint
+        FROM career_sessions cs
+        JOIN sessions s ON s.session_uid = cs.session_uid
+        JOIN career_rounds r ON r.career_id = cs.career_id AND r.round = cs.round
+        WHERE cs.categoria = 'corrida' AND s.session_type = 15
+          AND s.weekend IS NULL AND r.has_sprint = 1""")
+    for e in erradas:
+        if _categoria_na_etapa(conn, e["career_id"], e,
+                               {"round": e["round"], "has_sprint": 1}) != "sprint":
+            continue
+        cid, rnd, uid = e["career_id"], e["round"], e["session_uid"]
+        conn.execute("UPDATE career_sessions SET categoria = 'sprint' WHERE "
+                     "career_id = ? AND session_uid = ?", (cid, uid))
+        conn.execute("UPDATE sessions SET categoria = 'sprint', session_label = 'Sprint' "
+                     "WHERE session_uid = ?", (uid,))
+        corrida = _one(conn, "SELECT * FROM career_results WHERE career_id = ? AND "
+                             "round = ? AND kind = 'corrida'", (cid, rnd))
+        if corrida and corrida["session_uid"] == uid:
+            conn.execute("DELETE FROM career_results WHERE career_id = ? AND round = ? "
+                         "AND kind = 'corrida'", (cid, rnd))
+            _gravar_resultado(conn, cid, rnd, "sprint", uid)
+            _reabrir_etapa(conn, cid, rnd)
+        conn.commit()
+
+
+def _reabrir_etapa(conn, cid: int, rnd: int):
+    """Volta a etapa pra pendente quando ela fechou com a sprint no lugar da
+    corrida. So reabre se e a ultima etapa fechada e nada foi corrido depois."""
+    c = _one(conn, "SELECT * FROM careers WHERE id = ?", (cid,))
+    etapa = _one(conn, "SELECT * FROM career_rounds WHERE career_id = ? AND round = ?",
+                 (cid, rnd))
+    if not c or c["finished"] or not etapa or etapa["status"] != "done":
+        return
+    depois = _one(conn, """SELECT 1 x FROM career_rounds WHERE career_id = ? AND round > ?
+                           AND status != 'pending'
+                           UNION SELECT 1 FROM career_sessions WHERE career_id = ?
+                           AND round > ?
+                           UNION SELECT 1 FROM career_results WHERE career_id = ?
+                           AND round > ?""", (cid, rnd, cid, rnd, cid, rnd))
+    if depois or (c["current_round"] or 0) <= rnd:
+        return
+    conn.execute("UPDATE career_rounds SET status = 'pending' WHERE career_id = ? AND "
+                 "round = ?", (cid, rnd))
+    conn.execute("UPDATE careers SET current_round = ? WHERE id = ?", (rnd, cid))
+    # desafios: os da etapa voltam a valer pra corrida; os da seguinte nascem
+    # de novo quando ela abrir
+    conn.execute("UPDATE career_challenges SET status = 'pending' WHERE career_id = ? "
+                 "AND round = ?", (cid, rnd))
+    conn.execute("DELETE FROM career_challenges WHERE career_id = ? AND round > ?",
+                 (cid, rnd))
+    conn.execute("DELETE FROM career_predictions WHERE career_id = ? AND round > ?",
+                 (cid, rnd))
+    # manchetes que trataram a sprint como corrida (vencedor, lider...) saem;
+    # coletiva, rumores e o que o jogador registrou ficam
+    conn.execute("DELETE FROM career_news WHERE career_id = ? AND round = ? AND "
+                 "categoria = 'fato' AND chave NOT LIKE 'coletiva:%' AND "
+                 "chave != 'previa'", (cid, rnd))
+    conn.execute("DELETE FROM career_achievements WHERE career_id = ? AND round = ?",
+                 (cid, rnd))
+    conn.execute("UPDATE career_predictions SET score = NULL, detail = NULL WHERE "
+                 "career_id = ? AND round = ?", (cid, rnd))
+    conn.commit()
 
 
 def next_season(conn, cid: int) -> int:

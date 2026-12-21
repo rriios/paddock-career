@@ -72,30 +72,20 @@ def _plural(n: int, um: str, varios: str) -> str:
 # ------------------------------------------------------------ dados do grid
 
 def _sessoes(conn, cid: int, c: dict, categoria: str) -> list[dict]:
-    """Sessoes ligadas da categoria, com a chegada normalizada (o jogador
-    aparece com o nome e a equipe da carreira, como no campeonato)."""
+    """Classificacoes da categoria, com a chegada normalizada (o jogador
+    aparece com o nome e a equipe da carreira, como no campeonato). Inclui as
+    lancadas a mao com o grid inteiro."""
+    from . import resultados
+    gps = {r["round"]: r["gp_name"] for r in _rows(
+        conn, "SELECT round, gp_name FROM career_rounds WHERE career_id = ?", (cid,))}
     out = []
-    for s in _rows(conn, """SELECT cs.round, cs.session_uid, s.player_idx, r.gp_name
-                            FROM career_sessions cs
-                            JOIN sessions s ON s.session_uid = cs.session_uid
-                            JOIN career_rounds r ON r.career_id = cs.career_id
-                                                AND r.round = cs.round
-                            WHERE cs.career_id = ? AND cs.round IS NOT NULL
-                              AND cs.categoria = ?
-                            ORDER BY cs.round""", (cid, categoria)):
-        linhas = []
-        for x in _rows(conn, "SELECT * FROM results WHERE session_uid = ?",
-                       (s["session_uid"],)):
-            jog = x["vehicle_idx"] == s["player_idx"]
-            linhas.append({
-                "piloto": c["driver_name"] if jog else x["driver_name"],
-                "equipe": c["team_name"] if jog else x["team_name"],
-                "pos": x["position"], "grid": x["grid_position"],
-                "dnf": x["result_status"] not in ("terminou", "ativo"),
-                "best": x["best_lap_ms"], "pen": x["num_penalties"] or 0,
-                "jogador": jog,
-            })
-        out.append({"round": s["round"], "gp": s["gp_name"], "linhas": linhas})
+    for e in resultados.da_carreira(conn, cid, categoria):
+        if e["round"] not in gps:
+            continue
+        linhas = [{"piloto": r["piloto"], "equipe": r["equipe"], "pos": r["pos"],
+                   "grid": r["grid"], "dnf": r["dnf"], "best": r["best"],
+                   "pen": r["pen"], "jogador": r["jogador"]} for r in e["linhas"]]
+        out.append({"round": e["round"], "gp": gps[e["round"]], "linhas": linhas})
     return out
 
 

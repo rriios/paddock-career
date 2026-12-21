@@ -45,6 +45,8 @@ class Session:
         self.grid_assinatura: tuple = ()
         self.label: str = ""
         self.session_type: int = 0
+        self.weekend: list = []               # tipos de sessao do fim de semana
+        self.categoria: str = "outro"         # corrida | sprint | quali | ...
         self.safety_car: int = 0
         self.weather: int = -1
         self.evento_voz: dict | None = None   # ultimo evento pro engenheiro falar
@@ -284,7 +286,10 @@ def _handle(conn, session: Session, season_id: int, h, data: bytes, verbose: boo
             session.track_id_visto = s.track_id
             game_grid.observar_pista(conn, s.track_id)
         session.track = game_grid.nome_pista(conn, s.track_id)
-        session.label = ap.SESSION_TYPES.get(s.session_type, "Sessao")
+        if s.weekend:
+            session.weekend = s.weekend
+        session.label = ap.rotulo_sessao(s.session_type, session.weekend)
+        session.categoria = ap.categoria(s.session_type, session.weekend)
         session.total_laps = s.total_laps
         session.session_type = s.session_type
         session.pit_ideal_lap = s.pit_ideal_lap
@@ -292,7 +297,7 @@ def _handle(conn, session: Session, season_id: int, h, data: bytes, verbose: boo
         session.ai_difficulty = s.ai_difficulty
         db.upsert_session(conn, session.uid, season_id, s.track_id,
                           session.track, s.session_type, session.label,
-                          s.total_laps, s.weather)
+                          s.total_laps, s.weather, session.weekend)
         if session.saved_ai_difficulty != s.ai_difficulty:
             db.set_ai_difficulty(conn, session.uid, s.ai_difficulty)
             session.saved_ai_difficulty = s.ai_difficulty
@@ -496,7 +501,7 @@ def _engenheiro(session: Session) -> dict:
         mfd_voltas=session.status.get(idx, {}).get("combustivel_voltas"),
         pit_ideal=session.pit_ideal_lap,
         pit_limite=session.pit_latest_lap,
-        corrida=ap.categoria(session.session_type) in ("corrida", "sprint"),
+        corrida=session.categoria in ("corrida", "sprint"),
     )
 
 
@@ -659,7 +664,7 @@ def _maybe_write_live(conn, session: Session):
             "pneu_voltas": idade,
             "status": ap.RESULT_STATUS.get(ld.result_status, "-"),
         })
-    cat = ap.categoria(session.session_type)
+    cat = session.categoria
     if cat == "quali":
         # no quali, quem nao marcou volta vai pro fim
         torre.sort(key=lambda c: c["melhor_volta_ms"] or 10**9)
@@ -682,7 +687,7 @@ def _maybe_write_live(conn, session: Session):
         "track_id": session.track_id,
         "pista": session.track,
         "sessao": session.label,
-        "categoria": ap.categoria(session.session_type),
+        "categoria": session.categoria,
         "player_idx": session.player_idx,
         "volta": session.current_lap,
         "total_voltas": session.total_laps,

@@ -129,31 +129,18 @@ def _progresso(conn, cid: int, rnd: int) -> float:
 
 
 def _corridas(conn, cid: int) -> list[dict]:
-    """Corridas capturadas da carreira, com o resultado de todo o grid.
-    O carro do jogador sai com o nome da carreira."""
-    c = _carreira(conn, cid)
-    sessoes = _rows(conn, """SELECT cs.round, cs.session_uid, s.player_idx
-                             FROM career_sessions cs
-                             JOIN sessions s ON s.session_uid = cs.session_uid
-                             WHERE cs.career_id = ? AND cs.round IS NOT NULL
-                               AND cs.categoria = 'corrida'
-                             ORDER BY cs.round""", (cid,))
+    """Corridas da carreira com o resultado de todo o grid (capturadas ou
+    lancadas a mao com a classificacao completa). O carro do jogador sai com
+    o nome da carreira."""
+    from . import resultados
     out = []
-    for s in sessoes:
-        linhas = []
-        for r in _rows(conn, "SELECT * FROM results WHERE session_uid = ? "
-                             "ORDER BY position", (s["session_uid"],)):
-            jogador = r["vehicle_idx"] == s["player_idx"]
-            # equipe sempre a da telemetria: e ela que mostra troca de assento,
-            # inclusive a do jogador
-            linhas.append({
-                "nome": c["driver_name"] if jogador else r["driver_name"],
-                "equipe": r["team_name"],
-                "pos": r["position"], "grid": r["grid_position"],
-                "dnf": r["result_status"] not in ("terminou", "ativo"),
-                "jogador": jogador,
-            })
-        out.append({"round": s["round"], "uid": s["session_uid"], "linhas": linhas})
+    for e in resultados.da_carreira(conn, cid, "corrida"):
+        # equipe sempre a da telemetria: e ela que mostra troca de assento,
+        # inclusive a do jogador
+        linhas = [{"nome": r["piloto"], "equipe": r["equipe_jogo"], "pos": r["pos"],
+                   "grid": r["grid"], "dnf": r["dnf"], "jogador": r["jogador"]}
+                  for r in e["linhas"]]
+        out.append({"round": e["round"], "uid": e["uid"], "linhas": linhas})
     return out
 
 
@@ -546,8 +533,8 @@ def _rumor_bate(r: dict, equipe_atual: str | None) -> bool:
 
 def _grid_real(conn, cid, rnd, c, corridas, gp) -> list[dict]:
     corrida = next((x for x in corridas if x["round"] == rnd), None)
-    if not corrida:
-        return []
+    if not corrida or not corrida["uid"]:
+        return []   # troca de assento so se confirma pelo grid do jogo
     s = _one(conn, "SELECT started_at FROM sessions WHERE session_uid = ?",
              (corrida["uid"],))
     antes = _grid_anterior(conn, cid, s["started_at"])
