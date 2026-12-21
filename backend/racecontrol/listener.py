@@ -49,6 +49,8 @@ class Session:
         self.categoria: str = "outro"         # corrida | sprint | quali | ...
         self.safety_car: int = 0
         self.weather: int = -1
+        self.temps: tuple = (None, None)      # pista e ar, em graus
+        self.condicoes_ate = 0                # ultima volta com condicoes gravadas
         self.evento_voz: dict | None = None   # ultimo evento pro engenheiro falar
         self.evento_voz_seq: int = 0
         self.track_id: int = -1
@@ -277,6 +279,7 @@ def _handle(conn, session: Session, season_id: int, h, data: bytes, verbose: boo
         session.track_id = s.track_id
         session.track_length = s.track_length
         session.weather = s.weather
+        session.temps = (s.track_temp, s.air_temp)
         session.forecasts = [
             {"minutos": f.time_offset, "clima": narrator.descrever_clima(f.weather),
              "chuva": f.rain_chance, "pista_c": f.track_temp, "ar_c": f.air_temp}
@@ -338,6 +341,8 @@ def _handle(conn, session: Session, season_id: int, h, data: bytes, verbose: boo
         session.lap_distance = eu.lap_distance
         if volta_anterior and eu.current_lap and eu.current_lap != volta_anterior:
             _fim_de_volta(session, eu.current_lap - 1)
+            if eu.current_lap > volta_anterior:     # flashback volta o contador
+                _gravar_condicoes(conn, session, eu.current_lap - 1)
         for ld in session.lap_data:
             if ld.last_lap_ms and ld.result_status not in (0, 1):
                 atual = session.best_lap.get(ld.vehicle_idx)
@@ -466,6 +471,11 @@ def _handle(conn, session: Session, season_id: int, h, data: bytes, verbose: boo
             db.finish_session(conn, session.uid)
             db.clear_live(conn)
             session.results_written = True
+            # na ultima volta o contador do jogo nao vira
+            eu = next((e for e in entries if e.vehicle_idx == h.player_car_index), None)
+            if eu and session.current_lap and eu.num_laps > session.condicoes_ate:
+                session.player_idx = h.player_car_index
+                _gravar_condicoes(conn, session, eu.num_laps)
             if verbose:
                 print(f"  Resultado final gravado ({len(rows)} carros)")
 
@@ -486,6 +496,21 @@ def _fim_de_volta(session: Session, volta: int):
     session.engineer.fim_de_volta(
         volta, dano.get("pneu_max_real"), session.fuel_kg.get(idx),
         composto, idade)
+
+
+def _gravar_condicoes(conn, session: Session, volta: int):
+    """Clima, pneu, combustivel e dano do jogador no fim da volta. O que o jogo
+    ainda nao mandou fica nulo."""
+    idx = session.player_idx
+    dano = session.damage.get(idx, {})
+    composto, idade = session.tyres.get(idx, (None, None))
+    db.upsert_condicoes(conn, (
+        session.uid, volta, session.weather if session.weather >= 0 else None,
+        *session.temps, session.safety_car, composto, idade,
+        dano.get("pneu_max_real"), session.fuel_kg.get(idx),
+        dano.get("front_wing"), dano.get("rear_wing"), dano.get("floor"),
+        dano.get("gearbox"), dano.get("engine")))
+    session.condicoes_ate = volta
 
 
 def _engenheiro(session: Session) -> dict:

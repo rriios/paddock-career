@@ -318,11 +318,16 @@ async fn save_text_file(
     default_name: String,
     contents: String,
 ) -> Result<Option<String>, String> {
+    let (tipo, extensao) = if default_name.ends_with(".txt") {
+        ("Texto", "txt")
+    } else {
+        ("Save do Paddock", "json")
+    };
     let caminho = app
         .dialog()
         .file()
         .set_file_name(&default_name)
-        .add_filter("Save do Paddock", &["json"])
+        .add_filter(tipo, &[extensao])
         .blocking_save_file();
     match caminho {
         Some(p) => {

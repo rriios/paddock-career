@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { AppCtx } from "../App";
 import { del, get, post, type Career } from "../lib/api";
-import { native, isTauri } from "../lib/native";
+import { native, isTauri, salvarTexto } from "../lib/native";
 import { useAutoFocus } from "../lib/nav";
 
 export default function LoadCareer({ ctx }: { ctx: AppCtx }) {
@@ -25,15 +25,8 @@ export default function LoadCareer({ ctx }: { ctx: AppCtx }) {
     const dump = await get<unknown>(`/api/careers/${c.id}/export`);
     const nome = `paddock-${c.driver_name.replace(/\s+/g, "-").toLowerCase()}-${c.season_year}.json`;
     const texto = JSON.stringify(dump, null, 2);
-    if (isTauri()) {
-      const caminho = await native.saveTextFile(nome, texto);
-      if (caminho) ctx.toast(`Save exportado em ${caminho}`);
-    } else {
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(new Blob([texto], { type: "application/json" }));
-      a.download = nome;
-      a.click();
-    }
+    const caminho = await salvarTexto(nome, texto);
+    if (caminho) ctx.toast(`Save exportado em ${caminho}`);
   };
 
   const importar = async () => {
