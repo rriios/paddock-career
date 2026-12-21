@@ -38,7 +38,12 @@ def header(packet_id: int, session_time: float, frame: int) -> bytes:
                        SESSION_UID, session_time, frame, frame, 0, 255)
 
 
-def session_packet(t, frame, stype=15, voltas=20):
+FDS_NORMAL = [1, 2, 3, 5, 6, 7, 15]
+# fim de semana com sprint: TL1, shootout, sprint (15), Q1-Q3, corrida (16)
+FDS_SPRINT = [1, 10, 11, 12, 15, 5, 6, 7, 16]
+
+
+def session_packet(t, frame, stype=15, voltas=20, weekend=None):
     # track_id 99 e ficticio de proposito: assim a corrida de teste nunca
     # sobrescreve o mapa de uma pista de verdade
     body = struct.pack("<BbbBHBbB", 1, 38, 26, voltas, 4309, stype, 99, 0)
@@ -52,6 +57,9 @@ def session_packet(t, frame, stype=15, voltas=20):
     # precisao da previsao, dificuldade da IA, 3 ids de save e a janela de
     # pit sugerida (ideal na 8, ultima na 12, volta em P9)
     body += struct.pack("<BB12xBBB", 0, 85, 8, 12, 9)
+    # assistencias e regras ate m_numSessionsInWeekend + m_weekendStructure[12]
+    fds = list(weekend if weekend is not None else FDS_NORMAL)[:12]
+    body = body.ljust(703, b"\x00") + bytes([len(fds)]) + bytes(fds).ljust(12, b"\x00")
     # pacote inteiro: 753 bytes no 2025, 926 no 2026 (zonas de aero ativa etc.)
     tamanho = 926 if FORMATO >= 2026 else 753
     return header(packets.PKT_SESSION, t, frame) + body.ljust(tamanho - 29, b"\x00")
@@ -263,14 +271,15 @@ def lap_data_packet_quali(t, frame, marcando_idx, melhor_ms):
     return header(packets.PKT_LAP_DATA, t, frame) + body + b"\xff\xff"
 
 
-def simular(stype=15, voltas=20):
+def simular(stype=15, voltas=20, weekend=None):
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     send = lambda p: sock.sendto(p, (HOST, PORT))
     frame = 0
-    tipo_nome = {15: "CORRIDA", 16: "SPRINT"}.get(stype, "CORRIDA")
+    tipo_nome = "SPRINT" if weekend == FDS_SPRINT and stype == 15 else "CORRIDA"
     print(f"Simulando {tipo_nome} no Circuito de Teste (sessao {SESSION_UID})...")
 
-    send(session_packet(0.0, frame, stype=stype, voltas=voltas)); frame += 1
+    send(session_packet(0.0, frame, stype=stype, voltas=voltas, weekend=weekend))
+    frame += 1
     send(participants_packet(0.0, frame)); frame += 1
     time.sleep(0.3)
 
@@ -325,7 +334,8 @@ def simular(stype=15, voltas=20):
             send(motion_packet(lap * 90.0, frame, passo / 260.0)); frame += 1
             if passo % 20 == 19:
                 time.sleep(0.004)   # respiro pro socket nao estourar
-        send(session_packet(lap * 90.0, frame, stype=stype, voltas=voltas)); frame += 1
+        send(session_packet(lap * 90.0, frame, stype=stype, voltas=voltas,
+                            weekend=weekend)); frame += 1
         send(lap_positions_packet(lap * 90.0, frame, historico)); frame += 1
         for carro in range(len(GRID)):
             send(session_history_packet(lap * 90.0, frame, carro, lap)); frame += 1
@@ -358,7 +368,9 @@ def main():
     if modo == "quali":
         simular_quali()
     elif modo == "sprint":
-        simular(stype=16, voltas=8)
+        # o jogo manda a sprint como "Race" (15); quem diz que e sprint e a
+        # estrutura do fim de semana
+        simular(stype=15, voltas=8, weekend=FDS_SPRINT)
     else:
         simular(stype=15, voltas=20)
 

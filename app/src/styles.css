@@ -549,3 +549,9 @@ body.overlay-mode #root { background: transparent; }
 .cal-row .btn { padding: 8px 10px; }
 .cal-sprint { font-size: 12px; color: var(--muted); white-space: nowrap; display: flex; gap: 4px; align-items: center; }
 .cor-equipe { display: inline-block; width: 12px; height: 12px; border-radius: 50%; }
+
+/* lançar / editar resultado com o grid inteiro */
+.resultado-editor td { padding: 4px 6px; vertical-align: middle; }
+.resultado-editor .input { padding: 6px 8px; min-width: 0; }
+.resultado-editor .btn { padding: 6px 10px; }
+.resultado-editor .btn + .btn { margin-left: 4px; }

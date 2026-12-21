@@ -158,6 +158,14 @@ def _migrar(conn):
         # dificuldade da IA da sessao (pacote Session); base da sugestao por pista
         conn.execute("ALTER TABLE sessions ADD COLUMN ai_difficulty INTEGER")
         conn.commit()
+    if "weekend" not in cols:
+        # estrutura do fim de semana (tipos de sessao separados por virgula). E
+        # ela que diz se uma "Race" (15) e a sprint. NULL = sessao antiga
+        conn.execute("ALTER TABLE sessions ADD COLUMN weekend TEXT")
+        # o tipo 16 ("Race 2") era tratado como sprint, mas e a corrida
+        # principal do fim de semana com sprint
+        conn.execute("UPDATE sessions SET categoria = 'corrida' WHERE session_type = 16")
+        conn.commit()
 
 
 def connect(path: Path | str = DB_PATH) -> sqlite3.Connection:
@@ -206,15 +214,28 @@ def activate_season(conn, season_id: int):
 
 # --------------------------------------------------------------- sessoes
 
+def _fim_de_semana(texto: str | None) -> list[int]:
+    return [int(x) for x in (texto or "").split(",") if x.strip().isdigit()]
+
+
 def upsert_session(conn, uid, season_id, track_id, track_name, session_type,
-                   session_label, total_laps, weather):
+                   session_label, total_laps, weather, weekend=None):
+    """weekend: tipos de sessao do fim de semana (pacote Session). None = o
+    pacote nao trouxe; fica o que ja estava gravado."""
     from . import appendix as ap
-    cat = ap.categoria(session_type)
+    if not weekend:
+        antes = conn.execute("SELECT weekend FROM sessions WHERE session_uid = ?",
+                             (uid,)).fetchone()
+        weekend = _fim_de_semana(antes[0]) if antes else []
+    cat = ap.categoria(session_type, weekend)
+    if cat == "sprint":
+        session_label = "Sprint"
+    weekend_txt = ",".join(str(t) for t in weekend) or None
     conn.execute(
         """INSERT INTO sessions
                (session_uid, season_id, track_id, track_name, session_type,
-                session_label, categoria, total_laps, weather)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                session_label, categoria, total_laps, weather, weekend)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(session_uid) DO UPDATE SET
                track_id=excluded.track_id,
                track_name=excluded.track_name,
@@ -222,9 +243,10 @@ def upsert_session(conn, uid, season_id, track_id, track_name, session_type,
                session_label=excluded.session_label,
                categoria=excluded.categoria,
                total_laps=excluded.total_laps,
-               weather=excluded.weather""",
+               weather=excluded.weather,
+               weekend=excluded.weekend""",
         (uid, season_id, track_id, track_name, session_type, session_label,
-         cat, total_laps, weather),
+         cat, total_laps, weather, weekend_txt),
     )
     conn.commit()
 

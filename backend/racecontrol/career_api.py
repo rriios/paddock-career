@@ -240,11 +240,37 @@ class ManualIn(BaseModel):
     dnf: bool = False
     num_penalties: int = 0
     teammate_pos: int | None = None
+    kind: str = "corrida"                # corrida | sprint
 
 
 @router.post("/careers/{cid}/rounds/{rnd}/manual")
 def manual(cid: int, rnd: int, body: ManualIn):
     return {"eventos": _erro(career.manual_result, _c(), cid, rnd, body.model_dump())}
+
+
+class LinhaIn(BaseModel):
+    piloto: str
+    equipe: str | None = None
+    largada: int | None = None
+    dnf: bool = False
+    jogador: bool = False
+
+
+class ClassificacaoIn(BaseModel):
+    linhas: list[LinhaIn]                # na ordem de chegada
+    volta_rapida: bool = False
+    punicoes: int = 0
+
+
+@router.get("/careers/{cid}/rounds/{rnd}/classificacao/{kind}")
+def ver_classificacao(cid: int, rnd: int, kind: str):
+    return _erro(career.classificacao, _c(), cid, rnd, kind)
+
+
+@router.put("/careers/{cid}/rounds/{rnd}/classificacao/{kind}")
+def salvar_classificacao(cid: int, rnd: int, kind: str, body: ClassificacaoIn):
+    return {"eventos": _erro(career.salvar_classificacao, _c(), cid, rnd, kind,
+                             body.model_dump())}
 
 
 @router.post("/careers/{cid}/rounds/{rnd}/skip")

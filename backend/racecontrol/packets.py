@@ -118,6 +118,12 @@ FORECAST_SIZE = struct.calcsize(_FORECAST_FMT)  # 8
 # uint32 de link de save e entao a janela de pit que o jogo sugere ao jogador
 _OFF_AI_DIFFICULTY = _OFF_FORECASTS + 64 * FORECAST_SIZE + 1   # 640
 _OFF_PIT_WINDOW = _OFF_AI_DIFFICULTY + 1 + 12                  # 653
+# depois da janela de pit vem 47 bytes de assistencias e regras (igual nos
+# formatos 2025 e 2026), m_numSessionsInWeekend e m_weekendStructure[12]:
+# 703 + 1 + 12 + 2 floats de setor = 724 bytes, o pacote 2025 inteiro (753
+# com o header)
+_OFF_NUM_SESSIONS_WEEKEND = 703
+_OFF_WEEKEND_STRUCTURE = 704
 
 
 @dataclass
@@ -144,6 +150,8 @@ class SessionInfo:
     pit_ideal_lap: int = 0       # 0 = o jogo nao informou
     pit_latest_lap: int = 0
     pit_rejoin_pos: int = 0
+    # tipos de sessao do fim de semana, em ordem (vazio = o jogo nao mandou)
+    weekend: list = field(default_factory=list)
 
 
 def parse_session(data: bytes) -> SessionInfo:
@@ -154,6 +162,11 @@ def parse_session(data: bytes) -> SessionInfo:
         (info.pit_ideal_lap, info.pit_latest_lap,
          info.pit_rejoin_pos) = struct.unpack_from("<BBB", data,
                                                    HEADER_SIZE + _OFF_PIT_WINDOW)
+
+    if len(data) >= HEADER_SIZE + _OFF_WEEKEND_STRUCTURE + 12:
+        n = data[HEADER_SIZE + _OFF_NUM_SESSIONS_WEEKEND]
+        base_fds = HEADER_SIZE + _OFF_WEEKEND_STRUCTURE
+        info.weekend = [t for t in data[base_fds:base_fds + min(n, 12)] if t]
 
     # a previsao fica bem depois das marshal zones; pacote curto = ignora
     base = HEADER_SIZE + _OFF_NUM_FORECASTS

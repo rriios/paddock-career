@@ -20,6 +20,8 @@ import {
   type SeasonInfo,
   type Records,
   type Round,
+  type Classificacao,
+  type LinhaClassificacao,
   type Standings,
   type Etapa,
   type GameGrid,
@@ -184,6 +186,12 @@ function Visao({ ctx, irPara }: { ctx: AppCtx; irPara: (t: string) => void }) {
                 <div className="eyebrow">Etapa {c.current_round} de {c.total_rounds}</div>
                 <h2 className="display" style={{ fontSize: 56, margin: "6px 0" }}>{c.next_round.gp_name}</h2>
                 {c.next_round.has_sprint ? <span className="tag sprint">fim de semana com sprint</span> : null}
+                {c.next_round.results?.sprint && (
+                  <span className="tag sprint">
+                    sprint: {c.next_round.results.sprint.dnf ? "abandono" : `P${c.next_round.results.sprint.position}`} ·{" "}
+                    {c.next_round.results.sprint.points} pts
+                  </span>
+                )}
                 <p className="muted" style={{ lineHeight: 1.6 }}>
                   Jogue o fim de semana no F1 25 com a captura ligada. Quali, sprint e corrida entram aqui sozinhos e a
                   etapa fecha quando a corrida termina. Etapa simulada pelo jogo ou sem telemetria? Lance o resultado a
@@ -204,7 +212,14 @@ function Visao({ ctx, irPara }: { ctx: AppCtx; irPara: (t: string) => void }) {
                 </p>
               </>
             )}
-            {manual && <ManualForm ctx={ctx} onDone={() => setManual(false)} />}
+            {manual && c.next_round && (
+              <ResultadoEditor
+                ctx={ctx}
+                rnd={c.current_round}
+                kindInicial={c.next_round.has_sprint && !c.next_round.results?.sprint ? "sprint" : "corrida"}
+                onClose={() => setManual(false)}
+              />
+            )}
             {erro && <p className="error">{erro}</p>}
           </div>
         )}
@@ -233,48 +248,173 @@ function Visao({ ctx, irPara }: { ctx: AppCtx; irPara: (t: string) => void }) {
   );
 }
 
-function ManualForm({ ctx, onDone }: { ctx: AppCtx; onDone: () => void }) {
-  const c = ctx.active!;
-  const [pos, setPos] = useState(10);
-  const [grid, setGrid] = useState(10);
-  const [vr, setVr] = useState(false);
-  const [dnf, setDnf] = useState(false);
-  const [erro, setErro] = useState<string | null>(null);
+// ---------------------------------------------------------------- lançar / editar resultado
 
-  const enviar = async () => {
+type Kind = "corrida" | "sprint";
+
+/** Classificação completa de uma sprint ou corrida: a ordem da lista é a
+ * chegada; cada piloto tem largada e abandono. Serve pra lançar a etapa atual
+ * (sem telemetria ou simulada pelo jogo) e pra corrigir uma etapa já corrida. */
+export function ResultadoEditor({
+  ctx,
+  rnd,
+  kindInicial,
+  onClose,
+}: {
+  ctx: AppCtx;
+  rnd: number;
+  kindInicial: Kind;
+  onClose: () => void;
+}) {
+  const c = ctx.active!;
+  const [kind, setKind] = useState<Kind>(kindInicial);
+  const [cl, setCl] = useState<Classificacao | null>(null);
+  const [linhas, setLinhas] = useState<LinhaClassificacao[]>([]);
+  const [vr, setVr] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const [salvando, setSalvando] = useState(false);
+
+  useEffect(() => {
+    setErro(null);
+    setCl(null);
+    get<Classificacao>(`/api/careers/${c.id}/rounds/${rnd}/classificacao/${kind}`)
+      .then((d) => {
+        setCl(d);
+        setLinhas(d.linhas);
+        setVr(d.volta_rapida);
+      })
+      .catch((e) => setErro((e as Error).message));
+  }, [c.id, rnd, kind]);
+
+  const mudar = (i: number, campo: Partial<LinhaClassificacao>) =>
+    setLinhas((ls) => ls.map((l, j) => (j === i ? { ...l, ...campo } : l)));
+  const mover = (i: number, d: number) =>
+    setLinhas((ls) => {
+      const j = i + d;
+      if (j < 0 || j >= ls.length) return ls;
+      const n = [...ls];
+      [n[i], n[j]] = [n[j], n[i]];
+      return n;
+    });
+  const remover = (i: number) => setLinhas((ls) => ls.filter((_, j) => j !== i));
+  const adicionar = () =>
+    setLinhas((ls) => [...ls, { piloto: "", equipe: cl?.equipes[0] ?? "", largada: null, dnf: false, jogador: false }]);
+  const largadaNaOrdem = () => setLinhas((ls) => ls.map((l, i) => ({ ...l, largada: i + 1 })));
+
+  const salvar = async () => {
+    setErro(null);
+    setSalvando(true);
     try {
-      await post(`/api/careers/${c.id}/rounds/${c.current_round}/manual`, {
-        position: pos,
-        grid,
-        fastest_lap: vr,
-        dnf,
+      await put(`/api/careers/${c.id}/rounds/${rnd}/classificacao/${kind}`, {
+        linhas: linhas.map((l) => ({ ...l, largada: l.largada || null })),
+        volta_rapida: vr,
       });
       await ctx.refresh();
-      onDone();
+      const fechou = kind === "corrida" && cl?.status === "pending";
+      ctx.toast(fechou ? "Resultado lançado, etapa encerrada" : kind === "sprint" ? "Sprint salva" : "Resultado corrigido");
+      if (kind === "sprint" && cl?.status === "pending") setKind("corrida");
+      else onClose();
     } catch (e) {
       setErro((e as Error).message);
+    } finally {
+      setSalvando(false);
     }
   };
 
+  const equipes = cl ? Array.from(new Set([...cl.equipes, ...linhas.map((l) => l.equipe).filter(Boolean)])) : [];
+  const tabs: Kind[] = cl?.has_sprint || kind === "sprint" ? ["sprint", "corrida"] : ["corrida"];
+
   return (
     <div style={{ marginTop: 16 }}>
-      <div className="grid-2">
-        <div className="field">
-          <label>Chegada</label>
-          <input className="input" data-nav type="number" min={1} max={22} value={pos} onChange={(e) => setPos(+e.target.value)} />
-        </div>
-        <div className="field">
-          <label>Largada</label>
-          <input className="input" data-nav type="number" min={1} max={22} value={grid} onChange={(e) => setGrid(+e.target.value)} />
-        </div>
+      <div className="row" style={{ alignItems: "center" }}>
+        {tabs.map((k) => (
+          <button key={k} className={`btn ${kind === k ? "primary" : ""}`} data-nav onClick={() => setKind(k)}>
+            {k === "sprint" ? "Sprint" : "Corrida"}
+          </button>
+        ))}
+        {cl && !cl.has_sprint && kind === "corrida" && (
+          <button className="btn" data-nav onClick={() => setKind("sprint")}>Teve sprint</button>
+        )}
+        {cl && (
+          <span className="muted" style={{ fontSize: 12 }}>
+            {cl.gp} ·{" "}
+            {cl.origem === "telemetria"
+              ? "capturado pela telemetria"
+              : cl.origem === "manual"
+                ? "lançado a mão"
+                : "grid da carreira, ainda sem resultado"}
+          </span>
+        )}
       </div>
-      <div className="row">
-        <button className={`btn ${vr ? "primary" : ""}`} data-nav onClick={() => setVr(!vr)}>Volta mais rápida</button>
-        <button className={`btn ${dnf ? "primary" : ""}`} data-nav onClick={() => setDnf(!dnf)}>Abandonou</button>
-        <button className="btn primary" data-nav onClick={enviar}>Salvar resultado</button>
-      </div>
+      {cl && (
+        <>
+          <p className="muted" style={{ fontSize: 12, lineHeight: 1.5 }}>
+            A ordem da lista é a chegada: use ↑ ↓ pra mover os pilotos. Largada é a posição no grid de largada.
+            {cl.status === "done"
+              ? " Etapa já corrida: salvar corrige campeonato, notícias e prêmios."
+              : kind === "sprint"
+                ? " A sprint não fecha a etapa."
+                : " Salvar a corrida fecha a etapa."}
+          </p>
+          <table className="tbl resultado-editor">
+            <thead>
+              <tr><th>Cheg.</th><th>Piloto</th><th>Equipe</th><th>Larg.</th><th>Abandono</th><th></th></tr>
+            </thead>
+            <tbody>
+              {linhas.map((l, i) => (
+                <tr key={i} className={l.jogador ? "me" : ""}>
+                  <td className="num">{i + 1}</td>
+                  <td>
+                    {l.jogador ? (
+                      <b>{l.piloto}</b>
+                    ) : (
+                      <input className="input" data-nav value={l.piloto} placeholder="Piloto" onChange={(e) => mudar(i, { piloto: e.target.value })} />
+                    )}
+                  </td>
+                  <td>
+                    <select className="input" data-nav value={l.equipe} onChange={(e) => mudar(i, { equipe: e.target.value })}>
+                      {equipes.map((eq) => <option key={eq} value={eq}>{eq}</option>)}
+                    </select>
+                  </td>
+                  <td style={{ width: 80 }}>
+                    <input
+                      className="input"
+                      data-nav
+                      type="number"
+                      min={1}
+                      max={linhas.length}
+                      value={l.largada ?? ""}
+                      onChange={(e) => mudar(i, { largada: e.target.value ? +e.target.value : null })}
+                    />
+                  </td>
+                  <td>
+                    <button className={`btn ${l.dnf ? "primary" : ""}`} data-nav onClick={() => mudar(i, { dnf: !l.dnf })}>
+                      {l.dnf ? "DNF" : "-"}
+                    </button>
+                  </td>
+                  <td style={{ whiteSpace: "nowrap" }}>
+                    <button className="btn" data-nav onClick={() => mover(i, -1)} disabled={i === 0}>↑</button>
+                    <button className="btn" data-nav onClick={() => mover(i, 1)} disabled={i === linhas.length - 1}>↓</button>
+                    {!l.jogador && <button className="btn" data-nav onClick={() => remover(i)}>✕</button>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="row" style={{ marginTop: 12 }}>
+            <button className="btn" data-nav onClick={adicionar}>Adicionar piloto</button>
+            <button className="btn" data-nav onClick={largadaNaOrdem}>Largada = ordem da lista</button>
+            <button className={`btn ${vr ? "primary" : ""}`} data-nav onClick={() => setVr(!vr)}>Minha volta mais rápida</button>
+          </div>
+          <div className="row" style={{ marginTop: 12 }}>
+            <button className="btn primary" data-nav onClick={salvar} disabled={salvando}>
+              {kind === "sprint" ? "Salvar sprint" : "Salvar corrida"}
+            </button>
+            <button className="btn" data-nav onClick={onClose}>Fechar</button>
+          </div>
+        </>
+      )}
       {erro && <p className="error">{erro}</p>}
-      <p className="muted" style={{ fontSize: 12 }}>Resultado manual conta pros seus numeros e desafios, mas não gera a tabela dos outros pilotos.</p>
     </div>
   );
 }
@@ -908,6 +1048,7 @@ function Calendario({ ctx }: { ctx: AppCtx }) {
   const c = ctx.active!;
   const [rounds, setRounds] = useState<Round[]>([]);
   const [editando, setEditando] = useState<{ inicio: number; etapas: Etapa[] } | null>(null);
+  const [resultado, setResultado] = useState<{ rnd: number; kind: Kind } | null>(null);
   const [pistas, setPistas] = useState<GameTrack[]>([]);
   const [erro, setErro] = useState<string | null>(null);
   useEffect(() => {
@@ -971,6 +1112,14 @@ function Calendario({ ctx }: { ctx: AppCtx }) {
       </div>
     );
 
+  if (resultado)
+    return (
+      <div className="panel">
+        <h2 className="section" style={{ marginTop: 0 }}>Resultado da etapa {resultado.rnd}</h2>
+        <ResultadoEditor ctx={ctx} rnd={resultado.rnd} kindInicial={resultado.kind} onClose={() => setResultado(null)} />
+      </div>
+    );
+
   return (
     <div>
       {!c.finished && (
@@ -990,7 +1139,9 @@ function Calendario({ ctx }: { ctx: AppCtx }) {
         const corrida = r.results?.corrida;
         const sprint = r.results?.sprint;
         const quali = r.results?.quali;
+        const shootout = r.results?.shootout;
         const atual = r.round === c.current_round && !c.finished;
+        const editavel = r.status === "done" || (atual && r.status === "pending");
         return (
           <div key={r.round} className={`round-card ${atual ? "current" : ""} ${r.status}`} data-nav tabIndex={0}>
             <div className="round-n">{String(r.round).padStart(2, "0")}</div>
@@ -1000,14 +1151,33 @@ function Calendario({ ctx }: { ctx: AppCtx }) {
               {atual && <span className="tag">próxima</span>}
               {r.status === "skipped" && <span className="tag">pulada</span>}
               <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
-                {quali && `Quali P${quali.position} · `}
-                {sprint && `Sprint P${sprint.position} (${sprint.points} pts) · `}
-                {corrida &&
-                  (corrida.dnf
-                    ? "Corrida: abandono"
-                    : `Corrida P${corrida.position} de P${corrida.grid ?? "-"} · ${corrida.points} pts${corrida.fastest_lap ? " · volta rápida" : ""}`)}
+                {[
+                  shootout && `Shootout P${shootout.position}`,
+                  sprint && (sprint.dnf ? "Sprint: abandono" : `Sprint P${sprint.position} de P${sprint.grid ?? "-"} (${sprint.points} pts)`),
+                  quali && `Quali P${quali.position}`,
+                  corrida &&
+                    (corrida.dnf
+                      ? "Corrida: abandono"
+                      : `Corrida P${corrida.position} de P${corrida.grid ?? "-"} · ${corrida.points} pts${corrida.fastest_lap ? " · volta rápida" : ""}`),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
                 {corrida?.source === "manual" && " · lançado a mão"}
               </div>
+              {editavel && (
+                <div className="row" style={{ marginTop: 8 }}>
+                  {(r.has_sprint || sprint) && (
+                    <button className="btn" data-nav onClick={() => setResultado({ rnd: r.round, kind: "sprint" })}>
+                      {sprint ? "Editar sprint" : "Lançar sprint"}
+                    </button>
+                  )}
+                  {(corrida || r.status === "done") && (
+                    <button className="btn" data-nav onClick={() => setResultado({ rnd: r.round, kind: "corrida" })}>
+                      Editar corrida
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
             <div className="round-n" style={{ fontSize: 34, color: corrida && !corrida.dnf && corrida.position! <= 3 ? "var(--accent-2)" : undefined }}>
               {corrida ? (corrida.dnf ? "DNF" : `P${corrida.position}`) : ""}

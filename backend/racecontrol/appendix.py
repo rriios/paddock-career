@@ -93,24 +93,62 @@ SESSION_TYPES = {
     8: "Classificacao Curta", 9: "Classificacao Unica",
     10: "Sprint Shootout 1", 11: "Sprint Shootout 2", 12: "Sprint Shootout 3",
     13: "Sprint Shootout Curto", 14: "Sprint Shootout Unico",
-    15: "Corrida", 16: "Sprint", 17: "Corrida 3", 18: "Time Trial",
+    15: "Corrida", 16: "Corrida 2", 17: "Corrida 3", 18: "Time Trial",
 }
 
 # categoria de cada tipo de sessao, usada pelo resto do sistema em vez de
 # comparar session_type solto. "corrida" e "sprint" pontuam no campeonato;
 # "quali" tem grid mas nao pontos; "treino" nao tem resultado.
+#
+# O jogo NAO tem um tipo "Sprint": num fim de semana com sprint a sprint vem
+# como 15 ("Race") e a corrida principal como 16 ("Race 2"). Conferido no
+# banco do usuario (Miami/Montreal/Xangai: 15 com 10-12 voltas, 16 com 29-35).
+# Quem separa as duas e a estrutura do fim de semana (m_weekendStructure do
+# pacote Session): ver categoria().
 SESSION_CATEGORY = {
     0: "outro",
     1: "treino", 2: "treino", 3: "treino", 4: "treino",
     5: "quali", 6: "quali", 7: "quali", 8: "quali", 9: "quali",
     10: "quali", 11: "quali", 12: "quali", 13: "quali", 14: "quali",
-    15: "corrida", 16: "sprint", 17: "corrida",
+    15: "corrida", 16: "corrida", 17: "corrida",
     18: "outro",
 }
 
+SPRINT_SHOOTOUT = frozenset(range(10, 15))
+QUALI_PRINCIPAL = frozenset(range(5, 10))
+CORRIDAS = frozenset((15, 16, 17))
 
-def categoria(session_type: int) -> str:
+
+def e_sprint(session_type: int, fim_de_semana) -> bool:
+    """A sessao e a sprint do fim de semana? fim_de_semana = lista de tipos de
+    sessao que o jogo manda em m_weekendStructure. Sprint e a corrida de um fim
+    de semana com sprint shootout que acontece antes da classificacao principal
+    (ou, sem classificacao principal na lista, a primeira de duas corridas)."""
+    tipos = [t for t in (fim_de_semana or []) if t]
+    if session_type not in CORRIDAS or session_type not in tipos:
+        return False
+    if not any(t in SPRINT_SHOOTOUT for t in tipos):
+        return False
+    pos = tipos.index(session_type)
+    quali = next((i for i, t in enumerate(tipos) if t in QUALI_PRINCIPAL), None)
+    if quali is not None:
+        return pos < quali
+    corridas = [i for i, t in enumerate(tipos) if t in CORRIDAS]
+    return len(corridas) >= 2 and pos == corridas[0]
+
+
+def categoria(session_type: int, fim_de_semana=None) -> str:
+    if e_sprint(session_type, fim_de_semana):
+        return "sprint"
     return SESSION_CATEGORY.get(session_type, "outro")
+
+
+def rotulo_sessao(session_type: int, fim_de_semana=None) -> str:
+    if e_sprint(session_type, fim_de_semana):
+        return "Sprint"
+    if session_type == 16 and any(t in SPRINT_SHOOTOUT for t in (fim_de_semana or [])):
+        return "Corrida"
+    return SESSION_TYPES.get(session_type, "Sessao")
 
 
 # pontuacao da sprint no F1 atual: so o top 8 pontua
