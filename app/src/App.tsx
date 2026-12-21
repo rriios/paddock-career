@@ -7,12 +7,14 @@ import NewCareer from "./pages/NewCareer";
 import LoadCareer from "./pages/LoadCareer";
 import SettingsPage from "./pages/Settings";
 import CareerPage from "./pages/Career";
+import RaceControl from "./pages/RaceControl";
 
 export type Route =
   | { name: "home" }
   | { name: "new" }
   | { name: "load" }
   | { name: "settings" }
+  | { name: "racecontrol"; sessao?: string }
   | { name: "career"; tab?: string };
 
 export interface AppCtx {
@@ -41,6 +43,7 @@ function rotaInicial(): Route[] {
   const [, nome, tab] = window.location.hash.split("/");
   const base: Route[] = [{ name: "home" }];
   if (nome === "career") return [...base, { name: "career", tab }];
+  if (nome === "racecontrol") return [...base, { name: "racecontrol", sessao: tab }];
   if (nome === "new" || nome === "load" || nome === "settings") return [...base, { name: nome }];
   return base;
 }
@@ -169,9 +172,9 @@ export default function App() {
         <span className="status-chip">
           <span className={`dot ${gameRunning ? "on" : ""}`} /> F1 25 {gameRunning ? "aberto" : "fechado"}
         </span>
-        <span className="status-chip">
+        <button className="status-chip chip-btn" onClick={() => route.name !== "racecontrol" && go({ name: "racecontrol" })}>
           <span className={`dot ${live ? "live" : ""}`} /> {live ? "Sessão ao vivo" : "Sem sessão"}
-        </span>
+        </button>
       </header>
 
       <main className="main">
@@ -179,6 +182,7 @@ export default function App() {
         {route.name === "new" && <NewCareer ctx={ctx} />}
         {route.name === "load" && <LoadCareer ctx={ctx} />}
         {route.name === "settings" && <SettingsPage ctx={ctx} />}
+        {route.name === "racecontrol" && <RaceControl ctx={ctx} sessao={route.sessao} />}
         {route.name === "career" && <CareerPage ctx={ctx} tab={route.tab} />}
       </main>
 

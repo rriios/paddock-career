@@ -250,10 +250,9 @@ export default function SettingsPage({ ctx }: { ctx: AppCtx }) {
           </p>
 
           <h2 className="section">Race Control</h2>
-          <p className="muted">O painel completo do Race Control (boletim, mapa ao vivo, coletiva, modo TV) continua disponível.</p>
+          <p className="muted">A torre ao vivo, a análise das corridas e o modo TV agora ficam na tela Race Control do menu. O painel antigo segue aqui para o que não migrou: gerar card da corrida e o gerador de texto.</p>
           <div className="row">
-            <button className="btn" data-nav onClick={() => native.openUrl(`${API}/`)}>Abrir Race Control</button>
-            <button className="btn" data-nav onClick={() => native.openUrl(`${API}/tv`)}>Modo TV</button>
+            <button className="btn" data-nav onClick={() => native.openUrl(`${API}/`)}>Abrir painel antigo</button>
           </div>
 
           <h2 className="section">Testes</h2>

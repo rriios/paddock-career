@@ -895,7 +895,6 @@ async function renderLive() {
         <h2>${esc(d.pista)}${quali ? ` <span style="font-size:16px;color:var(--stamp)">${esc(d.sessao)}</span>` : ""}</h2>
         <span class="lapcount">${rotuloVolta}
           <button class="btn" id="eng-btn" aria-pressed="${eng.ligado}" style="margin-left:14px;font-size:13px" onclick="engToggle()">${eng.ligado ? "🔊 Engenheiro ligado" : "🔇 Engenheiro"}</button>
-          <a href="/tv" target="_blank" class="btn" style="margin-left:8px;text-decoration:none;font-size:13px">Modo TV</a>
         </span>
       </div>
       ${d.safety_car ? `<div class="sc-banner">${esc(d.safety_car)} na pista</div>` : ""}

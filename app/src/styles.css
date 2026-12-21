@@ -175,12 +175,12 @@ h2.section { font-family: var(--display); font-weight: 800; font-style: italic; 
 
 .tiles {
   display: grid;
-  grid-template-columns: 2fr 1fr 1fr 1fr;
+  grid-template-columns: 2fr 1fr 1fr;
   gap: 16px;
 }
 .tile {
   position: relative;
-  min-height: 250px;
+  min-height: 150px;
   padding: 22px;
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -195,9 +195,9 @@ h2.section { font-family: var(--display); font-weight: 800; font-style: italic; 
 .tile:hover { border-color: #3a3f4c; }
 .tile:focus { transform: translateY(-3px); }
 .tile .ico { font-size: 26px; color: var(--accent); }
-.tile .tile-title { font-family: var(--display); font-weight: 900; font-style: italic; font-size: 40px; text-transform: uppercase; line-height: 0.9; }
+.tile .tile-title { font-family: var(--display); font-weight: 900; font-style: italic; font-size: 34px; text-transform: uppercase; line-height: 0.9; }
 .tile .tile-sub { color: var(--muted); font-size: 13px; margin-top: 6px; }
-.tile.primary { background: linear-gradient(135deg, rgba(255, 90, 31, 0.22), var(--card) 55%); }
+.tile.primary { grid-row: span 2; background: linear-gradient(135deg, rgba(255, 90, 31, 0.22), var(--card) 55%); }
 .tile.primary::after {
   content: "";
   position: absolute; right: -40px; top: -40px; width: 260px; height: 260px;
@@ -555,3 +555,99 @@ body.overlay-mode #root { background: transparent; }
 .resultado-editor .input { padding: 6px 8px; min-width: 0; }
 .resultado-editor .btn { padding: 6px 10px; }
 .resultado-editor .btn + .btn { margin-left: 4px; }
+
+/* ---------------------------------------------------------------- race control */
+.chip-btn { font: inherit; font-size: 12px; cursor: pointer; }
+.chip-btn:hover { border-color: var(--muted); color: var(--text); }
+.faixa { display: inline-block; width: 4px; height: 1.1em; border-radius: 2px; margin-right: 9px; vertical-align: -0.2em; flex: none; }
+.pneu {
+  display: inline-grid; place-items: center; width: 1.9em; height: 1.9em; border-radius: 50%;
+  border: 2px solid currentColor; font-size: 0.78em; font-weight: 800; line-height: 1;
+}
+.pneu.macio { color: #ff5d6c; }
+.pneu.medio { color: #ffd34d; }
+.pneu.duro { color: #e9ebef; }
+.pneu.intermediario { color: var(--ok); }
+.pneu.chuva { color: #6fa8f5; }
+.dir { text-align: right !important; font-variant-numeric: tabular-nums; }
+.tbl.compacta td { padding: 6px 10px; }
+.tbl .roxo { color: var(--purple); font-weight: 700; }
+.rc-head { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; }
+.rc-pista { font-family: var(--display); font-weight: 900; font-style: italic; text-transform: uppercase; font-size: 34px; line-height: 1; }
+.rc-volta { font-family: var(--display); font-weight: 800; font-size: 28px; }
+.rc-sc { background: #ffcc00; color: #0b0c0f; font-weight: 800; padding: 4px 12px; border-radius: 6px; }
+.rc-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.rc-feed { max-height: 420px; overflow: auto; }
+.clima { display: flex; gap: 8px; margin-bottom: 16px; }
+.clima > div { flex: 1; display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); font-size: 12px; }
+.clima b { font-size: 14px; }
+.clima .molhado { border-color: #6fa8f5; }
+.comunicado { padding: 8px 12px; border-radius: 8px; background: var(--bg-2); margin-bottom: 6px; }
+.comunicado b { display: block; }
+.comunicado span { font-size: 12px; }
+.comunicado.grave b { color: var(--fail); }
+.comunicado.aviso b { color: #ffcc00; }
+.comunicado.bom b { color: var(--ok); }
+.mapa { display: block; width: 100%; max-height: 340px; }
+.mapa-pista { fill: none; stroke: #3a3f4c; stroke-width: 10; stroke-linejoin: round; }
+.mapa-carro { transition: transform 1s linear; }
+.mapa-carro circle { stroke: #0b0c0f; stroke-width: 2; }
+.mapa-carro circle.eu { stroke: #fff; stroke-width: 3; }
+.mapa-carro text { font: 800 11px var(--body); fill: #0b0c0f; }
+.gp-card {
+  display: flex; align-items: center; gap: 16px; width: 100%; padding: 14px 18px; margin-bottom: 8px; text-align: left;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--text); cursor: pointer;
+}
+.gp-card .tile-title { font-family: var(--display); font-weight: 900; font-style: italic; text-transform: uppercase; font-size: 28px; line-height: 1; }
+.analise { display: flex; flex-direction: column; gap: 16px; }
+.analise h2.section { margin-top: 0; }
+.g-area { position: relative; }
+.g-area > svg { display: block; width: 100%; height: auto; }
+.g-grade { stroke: var(--line); stroke-width: 1; }
+.g-mira { stroke: var(--muted); stroke-width: 1; }
+.g-eixo { fill: var(--muted); font: 12px var(--body); }
+.g-nome { fill: var(--text); font: 600 13px var(--body); }
+.g-fundo { fill: none; stroke: #343945; stroke-width: 1.5; }
+.g-linha { fill: none; stroke-width: 2.5; stroke-linejoin: round; }
+.g-ponto { stroke: var(--card); stroke-width: 2; }
+.g-legenda { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.g-legenda button { display: flex; align-items: center; gap: 7px; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--line); background: none; color: var(--muted); font-size: 12px; cursor: pointer; }
+.g-legenda button.on { color: var(--text); background: var(--card-2); }
+.stint-linha { display: grid; grid-template-columns: 190px 1fr; align-items: center; margin-bottom: 4px; }
+.stint-linha > div { display: flex; gap: 2px; }
+.stint { padding: 3px 8px; border-radius: 4px; font-size: 11px; color: #0b0c0f; white-space: nowrap; overflow: hidden; }
+.stint.macio { background: #ff5d6c; }
+.stint.medio { background: #ffd34d; }
+.stint.duro { background: #e9ebef; }
+.stint.intermediario { background: var(--ok); }
+.stint.chuva { background: #6fa8f5; }
+
+/* ---------------------------------------------------------------- modo TV
+   Medidas em vh: a tela inteira cabe sem rolagem em qualquer monitor. */
+.tv { height: 100vh; display: flex; flex-direction: column; background: var(--bg); font-size: 1.9vh; overflow: hidden; }
+.tv-topo { display: flex; align-items: center; gap: 2vh; padding: 1.4vh 2.4vh; background: #000; border-bottom: 0.3vh solid var(--accent); white-space: nowrap; }
+.tv-pista, .tv-volta { font-family: var(--display); font-weight: 900; font-style: italic; text-transform: uppercase; font-size: 4.6vh; line-height: 1; }
+.tv-sessao { font-size: 2.2vh; color: var(--muted); }
+.tv-clima { color: var(--muted); }
+.tv-clima b { color: var(--text); font-weight: 600; }
+.tv-clima .chuva { color: #6fa8f5; font-weight: 700; }
+.tv-corpo { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); }
+.tv-torre { display: grid; min-height: 0; padding: 0.8vh 0; }
+.tv-linha { display: grid; grid-template-columns: 5vh 1.6vh minmax(0, 1fr) 7vh 15vh; align-items: center; gap: 1vh; padding: 0 2.4vh; min-height: 0; border-bottom: 1px solid rgba(42, 46, 56, 0.6); }
+.tv-linha.eu { background: rgba(255, 90, 31, 0.2); }
+.tv-pos { font-family: var(--display); font-weight: 900; font-style: italic; font-size: 3.2vh; line-height: 1; }
+.tv-nome { font-size: 2.2vh; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tv-nome em { color: var(--fail); font-style: normal; margin-left: 1vh; }
+.tv-gap { text-align: right; font-variant-numeric: tabular-nums; font-size: 2.1vh; }
+.tv-lado { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--line); }
+.tv-mapa { padding: 2vh; background: var(--card); }
+.tv-mapa .mapa { max-height: 42vh; }
+.tv-direcao { flex: 1; min-height: 0; overflow: hidden; padding: 2vh; }
+.tv-direcao .section { margin: 0 0 1.2vh; font-size: 2.6vh; }
+.tv-direcao .comunicado { padding: 0.9vh 1.4vh; margin-bottom: 0.7vh; }
+.tv-direcao .comunicado span { font-size: 1.6vh; }
+.tv-espera { flex: 1; display: grid; place-content: center; text-align: center; }
+.tv-espera .display { font-size: 16vh; }
+.tv-espera .display span { color: var(--accent); }
+.tv-fechar { position: fixed; right: 2vh; bottom: 2vh; opacity: 0; padding: 1vh 1.6vh; border-radius: 1vh; border: 1px solid var(--line); background: var(--card-2); cursor: pointer; transition: opacity 0.2s; }
+.tv:hover .tv-fechar:hover, .tv-fechar:focus-visible { opacity: 1; }

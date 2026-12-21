@@ -143,6 +143,16 @@ def _cor_padrao(team_id: int, nome: str) -> str:
     return "#8A8F98"
 
 
+def cores(conn, nomes) -> dict[str, str]:
+    """{nome da equipe: cor} pras telas de corrida. Vale a pintura que o jogo
+    mostrou por ultimo (mod incluso); sem ela, a cor da tabela."""
+    vistas = {}
+    for r in conn.execute("SELECT * FROM game_teams ORDER BY visto_em, rowid"):
+        e = _equipe(dict(r))
+        vistas[e["name"]] = e["color"]
+    return {n: vistas.get(n) or _cor_padrao(-1, n) for n in set(nomes) if n}
+
+
 def _tier_padrao(team_id: int, nome: str) -> int:
     from . import career_data as cd
     for s in sorted(cd.SEASONS.values(), key=lambda s: -s["year"]):

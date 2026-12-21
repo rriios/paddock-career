@@ -11,6 +11,13 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T |
   return invoke<T>(cmd, args);
 }
 
+export interface MonitorInfo {
+  nome: string;
+  largura: number;
+  altura: number;
+  principal: boolean;
+}
+
 export const native = {
   setOverlayEnabled: (enabled: boolean) => call<void>("set_overlay_enabled", { enabled }),
   toggleOverlay: () => call<boolean>("toggle_overlay"),
@@ -20,6 +27,10 @@ export const native = {
   openTextFile: () => call<string | null>("open_text_file"),
   openUrl: (url: string) =>
     isTauri() ? call<void>("open_url", { url }) : Promise.resolve(void window.open(url, "_blank")),
+  listMonitors: () => call<MonitorInfo[]>("list_monitors"),
+  openTv: (monitor: string | null) =>
+    isTauri() ? call<void>("open_tv", { monitor }) : Promise.resolve(void window.open("#/tv", "_blank")),
+  closeTv: () => call<void>("close_tv"),
   dataDir: () => call<string>("data_dir_cmd"),
   quit: () => call<void>("quit_app"),
 };

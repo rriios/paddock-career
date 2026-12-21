@@ -10,7 +10,7 @@ a = Analysis(
     ["paddock_backend.py"],
     pathex=["."],
     binaries=[],
-    datas=[("web/index.html", "web"), ("web/tv.html", "web"),
+    datas=[("web/index.html", "web"),
            ("web/audio/LEIA-ME.txt", "web/audio")],
     hiddenimports=hidden,
     excludes=["tkinter", "pytest"],

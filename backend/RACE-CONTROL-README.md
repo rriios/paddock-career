@@ -36,7 +36,6 @@ Depois disso, o uso normal e:
 | `2-site.bat` | Sobe o site e abre no navegador. |
 | `testar-sem-jogo.bat` | Corrida falsa, pra testar sem largar 20 voltas. |
 | `nova-temporada.bat` | Zera o campeonato sem apagar as corridas antigas. |
-| `modo-tv.bat` | Abre a tela de transmissao no navegador. |
 | `redesenhar-mapa.bat` | Apaga um tracado aprendido pra ele ser refeito. |
 | `reparar-resultados.bat` | Recupera nomes de piloto em resultados antigos. |
 | `configurar-ia.bat` | Explica os modos do gerador de texto. |
@@ -103,9 +102,7 @@ modo TV numa segunda tela. O botao precisa de um clique pra ligar (navegadores
 exigem interacao do usuario antes de tocar audio). Se a voz sair em ingles,
 instale uma voz em portugues em Configuracoes do Windows > Hora e idioma > Voz.
 
-**Modo TV** — em `http://localhost:8000/tv`, ou pelo botao na aba Ao vivo.
-Tela cheia escura com torre de tempos, mapa e comunicados, sem menu nenhum.
-Feita pra segunda tela, TV da sala ou pra jogar num stream.
+**Modo TV** — virou janela do Paddock (tela Race Control > Abrir modo TV).
 
 **Campeonato** — pontuacao de pilotos e construtores, com vitorias, podios,
 poles, abandonos e punicoes. Conta **corrida e sprint**: treino e quali nao
@@ -368,7 +365,6 @@ copie esse arquivo.
 | `/api/drivers/{nome}` | Perfil completo de um piloto |
 | `/api/sessions/{uid}/strategy` | Undercuts e overcuts detectados |
 | `/api/sessions/{uid}/highlights` | Melhores momentos da corrida |
-| `/tv` | Modo transmissao |
 | `/api/sessions/{uid}/press` | Cronica e entrevistas (POST gera, GET le) |
 | `/api/ia` | Configuracao do gerador de texto |
 | `/api/sessions/{uid}/story-prompt` | Prompt pronto pra gerar a materia num LLM |
