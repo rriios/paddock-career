@@ -13,7 +13,8 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import db, fimdesemana, narrator, press
+from . import acentos, db, fimdesemana, narrator, press
+from . import grid as game_grid
 
 from .paths import WEB_DIR, AUDIO_DIR
 RACE = 15  # session_type da corrida principal
@@ -21,6 +22,7 @@ CATEGORIAS_PONTUAVEIS = ("corrida", "sprint")  # o que entra no campeonato
 
 app = FastAPI(title="Race Control", docs_url="/api/docs")
 conn = db.connect()
+game_grid.init(conn)
 
 
 def _rows(sql, params=()):
@@ -45,6 +47,14 @@ def _one(sql, params=()):
     return dict(r) if r else None
 
 
+def _com_cor(*listas, campo: str = "equipe"):
+    """Poe em cada carro a cor da equipe que o Paddock aprendeu do jogo."""
+    cores = game_grid.cores(conn, (x[campo] for lista in listas for x in lista))
+    for lista in listas:
+        for x in lista:
+            x["cor"] = cores.get(x[campo])
+
+
 # ------------------------------------------------------------ ao vivo
 
 @app.get("/api/live")
@@ -55,6 +65,7 @@ def live():
         return {"ativo": False}
     data = json.loads(row["payload"])
     data["ativo"] = True
+    _com_cor(data.get("torre") or [], data.get("mapa") or [])
     data["atualizado_em"] = row["updated_at"]
     return data
 
@@ -144,10 +155,11 @@ def get_session(uid: str):
     session = _one("SELECT * FROM sessions WHERE session_uid = ?", (uid,))
     if not session:
         raise HTTPException(404, "Sessao nao encontrada")
-    session["events"] = _rows(
-        "SELECT * FROM events WHERE session_uid = ? ORDER BY id", (uid,))
+    session["events"] = acentos.eventos(_rows(
+        "SELECT * FROM events WHERE session_uid = ? ORDER BY id", (uid,)))
     session["results"] = _rows(
         "SELECT * FROM results WHERE session_uid = ? ORDER BY position", (uid,))
+    _com_cor(session["results"], campo="team_name")
     return session
 
 
@@ -175,6 +187,7 @@ def session_positions(uid: str):
         p["pontos"].append({"volta": r["lap"], "pos": r["position"]})
 
     ordenado = sorted(pilotos.values(), key=lambda p: p["pontos"][-1]["pos"])
+    _com_cor(ordenado)
     return {"voltas": max(r["lap"] for r in rows), "pilotos": ordenado}
 
 
@@ -219,6 +232,7 @@ def session_pace(uid: str):
 
     ordenado = sorted(pilotos.values(),
                       key=lambda p: p["melhor_ms"] or 10**9)
+    _com_cor(ordenado)
     return {"pilotos": ordenado}
 
 
@@ -277,6 +291,7 @@ def session_sectors(uid: str):
         })
 
     saida.sort(key=lambda p: p["melhor_ms"])
+    _com_cor(saida)
     globais = {
         f"s{n}": min((p[f"s{n}"] for p in saida if p[f"s{n}"]), default=None)
         for n in (1, 2, 3)
@@ -449,8 +464,8 @@ PESO_SEVERIDADE = {"grave": 30, "aviso": 15, "bom": 10, "info": 0}
 @app.get("/api/sessions/{uid}/highlights")
 def session_highlights(uid: str, limite: int = 6):
     """Os momentos que definiram a corrida, em ordem cronologica."""
-    eventos = _rows(
-        "SELECT * FROM events WHERE session_uid = ? ORDER BY id", (uid,))
+    eventos = acentos.eventos(_rows(
+        "SELECT * FROM events WHERE session_uid = ? ORDER BY id", (uid,)))
     ranqueados = []
     for e in eventos:
         if e["code"] in ("SSTA", "SEND", "LGOT", "CHQF"):
@@ -612,14 +627,15 @@ def driver_profile(name: str, season_id: int | None = None):
 
 
 @app.get("/api/feed")
-def feed(limit: int = 50):
-    """Ultimos acontecimentos de todas as sessoes - o mural da comunidade."""
-    return _rows(
+def feed(limit: int = 50, session_uid: str | None = None):
+    """Ultimos acontecimentos, de todas as sessoes ou de uma so."""
+    return acentos.eventos(_rows(
         """SELECT e.*, s.track_name, s.session_label
              FROM events e
              JOIN sessions s ON s.session_uid = e.session_uid
+            WHERE ? IS NULL OR e.session_uid = ?
             ORDER BY e.id DESC
-            LIMIT ?""", (limit,))
+            LIMIT ?""", (session_uid, session_uid, limit)))
 
 
 # ------------------------------------------------------------ coletiva
@@ -729,12 +745,6 @@ def gerar_coletiva(uid: str, pilotos: int = 5, refazer: bool = False):
 @app.get("/")
 def index():
     return FileResponse(WEB_DIR / "index.html")
-
-
-@app.get("/tv")
-def tv():
-    """Modo transmissao: tela cheia, sem menu, pra segunda tela ou stream."""
-    return FileResponse(WEB_DIR / "tv.html")
 
 
 if AUDIO_DIR != WEB_DIR / "audio":

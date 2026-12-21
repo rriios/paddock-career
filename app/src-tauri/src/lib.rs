@@ -2,6 +2,7 @@
 //!
 //! - Sobe o backend Python (captura UDP + API) como sidecar e derruba ao sair.
 //! - Janela de overlay transparente, sempre no topo, que nao recebe clique.
+//! - Janela do modo TV, em tela cheia no monitor que o usuario escolher.
 //! - Detecta o F1 25 aberto e mostra/esconde o overlay sozinho.
 //! - Atalho global Ctrl+Shift+O pra alternar o overlay dentro do jogo.
 //! - Botao do volante mapeado como "UDP Action" tambem alterna o overlay
@@ -12,7 +13,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use tauri::{
-    AppHandle, Emitter, Manager, PhysicalPosition, RunEvent, WebviewUrl, WebviewWindow,
+    AppHandle, Emitter, Manager, Monitor, PhysicalPosition, RunEvent, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder,
 };
 use tauri_plugin_dialog::DialogExt;
@@ -68,6 +69,78 @@ fn set_overlay_visible(app: &AppHandle, visible: bool) {
         } else {
             let _ = w.hide();
         }
+    }
+}
+
+// ---------------------------------------------------------------- modo TV
+
+#[derive(serde::Serialize)]
+struct MonitorInfo {
+    nome: String,
+    largura: u32,
+    altura: u32,
+    principal: bool,
+}
+
+fn nome_do_monitor(m: &Monitor) -> String {
+    m.name().cloned().unwrap_or_default()
+}
+
+#[tauri::command]
+fn list_monitors(app: AppHandle) -> Result<Vec<MonitorInfo>, String> {
+    let principal = app.primary_monitor().ok().flatten().map(|m| *m.position());
+    let monitores = app.available_monitors().map_err(|e| e.to_string())?;
+    Ok(monitores
+        .iter()
+        .map(|m| MonitorInfo {
+            nome: nome_do_monitor(m),
+            largura: m.size().width,
+            altura: m.size().height,
+            principal: Some(*m.position()) == principal,
+        })
+        .collect())
+}
+
+/// Abre a TV em tela cheia no monitor pedido, ou em janela normal se `monitor`
+/// vier vazio (PC com um monitor so: tela cheia cobriria o jogo).
+/// Async de proposito: criar janela em comando sincrono trava no Windows.
+#[tauri::command]
+async fn open_tv(app: AppHandle, monitor: Option<String>) -> Result<(), String> {
+    let alvo = match &monitor {
+        Some(nome) => Some(
+            app.available_monitors()
+                .map_err(|e| e.to_string())?
+                .into_iter()
+                .find(|m| nome_do_monitor(m) == *nome)
+                .ok_or("esse monitor nao esta mais conectado")?,
+        ),
+        None => None,
+    };
+    let win = match app.get_webview_window("tv") {
+        Some(w) => w,
+        None => WebviewWindowBuilder::new(&app, "tv", WebviewUrl::App("index.html".into()))
+            .title("Paddock TV")
+            .inner_size(1280.0, 720.0)
+            .min_inner_size(960.0, 540.0)
+            .background_color(tauri::window::Color(11, 12, 15, 255))
+            .visible(false)
+            .build()
+            .map_err(|e| e.to_string())?,
+    };
+    // sai da tela cheia antes de mudar de monitor, senao o Windows ignora a posicao
+    win.set_fullscreen(false).map_err(|e| e.to_string())?;
+    if let Some(m) = alvo {
+        win.set_position(*m.position()).map_err(|e| e.to_string())?;
+        win.set_fullscreen(true).map_err(|e| e.to_string())?;
+    }
+    win.show().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn close_tv(app: AppHandle) -> Result<(), String> {
+    match app.get_webview_window("tv") {
+        Some(w) => w.close().map_err(|e| e.to_string()),
+        None => Ok(()),
     }
 }
 
@@ -332,7 +405,10 @@ pub fn run() {
             save_text_file,
             open_text_file,
             open_url,
-            quit_app
+            quit_app,
+            list_monitors,
+            open_tv,
+            close_tv
         ])
         .setup(move |app| {
             let handle = app.handle().clone();

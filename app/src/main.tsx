@@ -10,15 +10,15 @@ import "@fontsource/barlow-condensed/900-italic.css";
 import "./styles.css";
 import App from "./App";
 import Overlay from "./pages/Overlay";
+import Tv from "./pages/Tv";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isTauri } from "./lib/native";
 
-// a janela do overlay carrega o mesmo bundle; no navegador (dev) use #/overlay
-const isOverlay = isTauri()
-  ? getCurrentWindow().label === "overlay"
-  : window.location.hash.startsWith("#/overlay");
+// overlay e TV carregam o mesmo bundle; no navegador (dev) use #/overlay e #/tv
+const janela = isTauri() ? getCurrentWindow().label : window.location.hash.split("/")[1];
+const isOverlay = janela === "overlay";
 if (isOverlay) document.body.classList.add("overlay-mode");
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
-  <React.StrictMode>{isOverlay ? <Overlay /> : <App />}</React.StrictMode>,
+  <React.StrictMode>{isOverlay ? <Overlay /> : janela === "tv" ? <Tv /> : <App />}</React.StrictMode>,
 );

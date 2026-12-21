@@ -78,6 +78,14 @@ export default function Home({ ctx }: { ctx: AppCtx }) {
           )}
         </button>
 
+        <button className="tile" data-nav onClick={() => ctx.go({ name: "racecontrol" })}>
+          <div className="ico">◉</div>
+          <div>
+            <div className="tile-title">Race Control</div>
+            <div className="tile-sub">{ctx.live ? "Sessão ao vivo agora" : "Ao vivo, análise das corridas e modo TV"}</div>
+          </div>
+        </button>
+
         <button className="tile" data-nav onClick={() => ctx.go({ name: "new" })}>
           <div className="ico">＋</div>
           <div>
@@ -97,8 +105,8 @@ export default function Home({ ctx }: { ctx: AppCtx }) {
         <button className="tile" data-nav onClick={() => ctx.go({ name: "settings" })}>
           <div className="ico">⚙</div>
           <div>
-            <div className="tile-title" style={{ fontSize: 34 }}>Configurações</div>
-            <div className="tile-sub">Telemetria, overlay, Race Control</div>
+            <div className="tile-title">Configurações</div>
+            <div className="tile-sub">Telemetria, overlay, volante</div>
           </div>
         </button>
       </div>

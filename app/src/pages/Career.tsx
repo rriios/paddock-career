@@ -1141,6 +1141,7 @@ function Calendario({ ctx }: { ctx: AppCtx }) {
         const quali = r.results?.quali;
         const shootout = r.results?.shootout;
         const atual = r.round === c.current_round && !c.finished;
+        const uid = corrida?.session_uid ?? sprint?.session_uid ?? quali?.session_uid ?? shootout?.session_uid;
         const editavel = r.status === "done" || (atual && r.status === "pending");
         return (
           <div key={r.round} className={`round-card ${atual ? "current" : ""} ${r.status}`} data-nav tabIndex={0}>
@@ -1164,14 +1165,23 @@ function Calendario({ ctx }: { ctx: AppCtx }) {
                   .join(" · ")}
                 {corrida?.source === "manual" && " · lançado a mão"}
               </div>
-              {editavel && (
+              {(editavel || uid) && (
                 <div className="row" style={{ marginTop: 8 }}>
-                  {(r.has_sprint || sprint) && (
+                  {uid && (
+                    <button className="btn" data-nav onClick={() => {
+                      // a volta cai no Calendário, não na Visão geral
+                      ctx.go({ name: "career", tab: "calendario" });
+                      ctx.go({ name: "racecontrol", sessao: uid });
+                    }}>
+                      Ver análise
+                    </button>
+                  )}
+                  {editavel && (r.has_sprint || sprint) && (
                     <button className="btn" data-nav onClick={() => setResultado({ rnd: r.round, kind: "sprint" })}>
                       {sprint ? "Editar sprint" : "Lançar sprint"}
                     </button>
                   )}
-                  {(corrida || r.status === "done") && (
+                  {editavel && (corrida || r.status === "done") && (
                     <button className="btn" data-nav onClick={() => setResultado({ rnd: r.round, kind: "corrida" })}>
                       Editar corrida
                     </button>

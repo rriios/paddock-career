@@ -86,6 +86,7 @@ export interface CareerResult {
   dnf: number;
   teammate_pos: number | null;
   source: string;
+  session_uid: string | null;
 }
 
 export interface LinhaClassificacao {
