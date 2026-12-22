@@ -108,6 +108,25 @@ CREATE TABLE IF NOT EXISTS lap_positions (
     PRIMARY KEY (session_uid, lap, vehicle_idx)
 );
 
+CREATE TABLE IF NOT EXISTS condicoes (   -- fim de cada volta do jogador
+    session_uid     TEXT,
+    lap             INTEGER,
+    weather         INTEGER,
+    pista_c         INTEGER,
+    ar_c            INTEGER,
+    safety_car      INTEGER,
+    visual_tyre     INTEGER,
+    tyre_age        INTEGER,
+    desgaste        REAL,
+    combustivel_kg  REAL,
+    asa_dianteira   INTEGER,
+    asa_traseira    INTEGER,
+    assoalho        INTEGER,
+    cambio          INTEGER,
+    motor           INTEGER,
+    PRIMARY KEY (session_uid, lap)
+);
+
 CREATE TABLE IF NOT EXISTS track_maps (
     track_id   INTEGER PRIMARY KEY,
     track_name TEXT,
@@ -352,6 +371,11 @@ def upsert_lap_positions(conn, uid, rows):
                position=excluded.position""",
         rows,
     )
+    conn.commit()
+
+
+def upsert_condicoes(conn, linha):
+    conn.execute(f"INSERT OR REPLACE INTO condicoes VALUES ({', '.join('?' * 15)})", linha)
     conn.commit()
 
 

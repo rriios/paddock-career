@@ -8,8 +8,8 @@ tambem pras corridas antigas. So entram palavras que o narrador usa.
 import re
 
 _PALAVRAS = """advertência advertências aerodinâmico alteração câmbio céu colisão comissários
-contramão crítico cronômetro desclassificação destruída direção está formação infração
-inválido mecânica mínima mudança não obrigatório português posição posições provável próxima
+classificação contramão crítico cronômetro desclassificação destruída direção está única único formação infração
+intermediário inválido mecânica médio méxico mínima mônaco mudança não obrigatório português posição posições provável próxima
 punição punições rápida saída sessão vários vitória você média""".split()
 _SEM = str.maketrans("áâãàéêíóôõúçÁÂÃÉÊÍÓÔÕÚÇ", "aaaaeeioooucAAAEEIOOOUC")
 _MAPA = {p.translate(_SEM): p for p in _PALAVRAS}

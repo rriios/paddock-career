@@ -48,3 +48,13 @@ export function onGameStatus(cb: (running: boolean) => void): () => void {
     un?.();
   };
 }
+
+/** Salva um texto em arquivo. Devolve o caminho, ou null se a pessoa cancelou. */
+export async function salvarTexto(nome: string, texto: string): Promise<string | null> {
+  if (isTauri()) return native.saveTextFile(nome, texto);
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([texto], { type: "text/plain" }));
+  a.download = nome;
+  a.click();
+  return nome;
+}

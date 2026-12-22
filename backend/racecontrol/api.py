@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import acentos, db, fimdesemana, narrator, press
+from . import acentos, db, exportar, fimdesemana, narrator, press
 from . import grid as game_grid
 
 from .paths import WEB_DIR, AUDIO_DIR
@@ -125,6 +125,21 @@ def list_weekends(season_id: int | None = None):
         })
     weekends.sort(key=lambda w: w["inicio"], reverse=True)
     return weekends
+
+
+@app.get("/api/weekends/export")
+def export_weekend(uid: str):
+    """O fim de semana inteiro da sessao `uid`, em texto pronto pra colar."""
+    gp = next((w for w in fimdesemana.agrupar(conn)
+               if any(s["session_uid"] == uid for s in w["todas"])), None)
+    if not gp:
+        raise HTTPException(404, "Fim de semana não encontrado")
+    leitura = {s["session_uid"]: {
+        "estrategia": session_strategy(s["session_uid"])["movimentos"],
+        "setores": session_sectors(s["session_uid"])["pilotos"],
+        "momentos": session_highlights(s["session_uid"])["momentos"],
+    } for s in gp["sessoes"]}
+    return exportar.fim_de_semana(conn, gp, leitura)
 
 
 @app.get("/api/sessions")

@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { AppCtx } from "../App";
 import { get, lapTime } from "../lib/api";
-import { native, type MonitorInfo } from "../lib/native";
+import { native, salvarTexto, type MonitorInfo } from "../lib/native";
 import { useAutoFocus } from "../lib/nav";
 import { corLegivel, gapTorre, porTempo, useComunicados, useLive, type Comunicado, type Live } from "../lib/corrida";
 import { Clima, Comunicados, Faixa, MapaPista, nomePneu, Pneu } from "../components/Corrida";
@@ -26,7 +26,7 @@ export default function RaceControl({ ctx, sessao }: { ctx: AppCtx; sessao?: str
           </button>
         ))}
       </div>
-      {aba === "vivo" ? <AoVivo /> : <FinsDeSemana sessao={sessao} />}
+      {aba === "vivo" ? <AoVivo /> : <FinsDeSemana ctx={ctx} sessao={sessao} />}
     </>
   );
 }
@@ -184,7 +184,7 @@ interface Gp {
 
 const PONTUA = ["corrida", "sprint"];
 
-function FinsDeSemana({ sessao }: { sessao?: string }) {
+function FinsDeSemana({ ctx, sessao }: { ctx: AppCtx; sessao?: string }) {
   const [gps, setGps] = useState<Gp[] | null>(null);
   const [aberto, setAberto] = useState<Gp | null>(null);
   const [erro, setErro] = useState(false);
@@ -200,7 +200,7 @@ function FinsDeSemana({ sessao }: { sessao?: string }) {
 
   if (erro) return <p className="error">Não deu para ler as corridas gravadas. Volte e abra esta tela de novo.</p>;
   if (!gps) return null;
-  if (aberto) return <DetalheGp gp={aberto} inicial={sessao} voltar={() => setAberto(null)} />;
+  if (aberto) return <DetalheGp ctx={ctx} gp={aberto} inicial={sessao} voltar={() => setAberto(null)} />;
   if (!gps.length)
     return <div className="panel muted">Nenhum fim de semana gravado ainda. Termine uma sessão no jogo com a telemetria ligada.</div>;
   return (
@@ -220,17 +220,22 @@ function FinsDeSemana({ sessao }: { sessao?: string }) {
   );
 }
 
-function DetalheGp({ gp, inicial, voltar }: { gp: Gp; inicial?: string; voltar: () => void }) {
+function DetalheGp({ ctx, gp, inicial, voltar }: { ctx: AppCtx; gp: Gp; inicial?: string; voltar: () => void }) {
   const padrao =
     gp.sessoes.find((s) => s.session_uid === inicial) ??
     gp.sessoes.find((s) => s.categoria === "corrida") ??
     gp.sessoes[gp.sessoes.length - 1];
   const [atual, setAtual] = useState(padrao);
+  const [exportando, setExportando] = useState(false);
+  useAutoFocus(exportando);
+  if (exportando) return <Exportar ctx={ctx} gp={gp} voltar={() => setExportando(false)} />;
   return (
     <>
       <div className="row">
         <button className="btn" data-nav data-autofocus onClick={voltar}>← Todos os fins de semana</button>
         <span className="rc-pista">{gp.track_name}</span>
+        <span className="spacer" />
+        <button className="btn primary" data-nav onClick={() => setExportando(true)}>Exportar tudo em texto</button>
       </div>
       <div className="tabs" style={{ marginTop: 12 }}>
         {gp.sessoes.map((s) => (
@@ -240,6 +245,60 @@ function DetalheGp({ gp, inicial, voltar }: { gp: Gp; inicial?: string; voltar: 
         ))}
       </div>
       <Analise key={atual.session_uid} s={atual} />
+    </>
+  );
+}
+
+function Exportar({ ctx, gp, voltar }: { ctx: AppCtx; gp: Gp; voltar: () => void }) {
+  const [doc, setDoc] = useState<{ arquivo: string; texto: string } | null>(null);
+  const [erro, setErro] = useState(false);
+  const caixa = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    get<{ arquivo: string; texto: string }>(`/api/weekends/export?uid=${gp.sessoes[0].session_uid}`)
+      .then(setDoc)
+      .catch(() => setErro(true));
+  }, [gp]);
+
+  const copiar = async () => {
+    if (!doc) return;
+    try {
+      await navigator.clipboard.writeText(doc.texto);
+      ctx.toast("Texto copiado. É só colar onde quiser.");
+    } catch {
+      caixa.current?.focus();
+      caixa.current?.select();
+      ctx.toast("Não deu para copiar sozinho. O texto está selecionado: aperte Ctrl+C.");
+    }
+  };
+  const salvar = async () => {
+    if (!doc) return;
+    try {
+      const caminho = await salvarTexto(doc.arquivo, doc.texto);
+      if (caminho) ctx.toast(`Texto salvo em ${caminho}`);
+    } catch (e) {
+      ctx.toast(`Não deu para salvar o arquivo: ${e}`);
+    }
+  };
+
+  return (
+    <>
+      <div className="row">
+        <button className="btn" data-nav data-autofocus onClick={voltar}>← Voltar para a análise</button>
+        <span className="rc-pista">{gp.track_name}</span>
+        <span className="spacer" />
+        <button className="btn primary" data-nav disabled={!doc} onClick={copiar}>Copiar tudo</button>
+        <button className="btn" data-nav disabled={!doc} onClick={salvar}>Salvar em .txt</button>
+      </div>
+      {erro && <p className="error">Não deu para montar o texto. Volte e tente de novo.</p>}
+      {!erro && !doc && <p className="muted">Montando o texto do fim de semana...</p>}
+      {doc && (
+        <>
+          <p className="muted">
+            Todas as sessões do fim de semana, com {doc.texto.length.toLocaleString("pt-BR")} caracteres.
+          </p>
+          <textarea ref={caixa} className="input exportado" readOnly value={doc.texto} aria-label="Fim de semana em texto" />
+        </>
+      )}
     </>
   );
 }

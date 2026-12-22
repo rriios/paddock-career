@@ -72,6 +72,9 @@ desktop para Windows (Tauri) com o **Race Control** embutido.
   *Ao vivo* tem torre, mapa, clima, danos e direção de prova. *Fins de semana*
   tem resultado, melhores momentos, evolução de posições, estratégia, ritmo e
   setores de cada sessão; uma etapa do Calendário abre direto a análise dela.
+- **Exportar o fim de semana:** em *Fins de semana*, "Exportar tudo em texto" junta
+  todas as sessões num texto só (resultados, voltas, setores, pneus, posições, clima,
+  dano e direção de prova), pronto para copiar ou salvar em .txt.
 - **Modo TV:** janela separada, em tela cheia no monitor que você escolher (ou
   em janela, com um monitor só). `Esc` fecha. Na quali mostra a diferença para a
   melhor volta; as cores das equipes são as que o jogo mandou, mod incluso.
